@@ -67,12 +67,12 @@ internal fun taperTable(title: String, note: String?, taper: Taper, firstRow: In
 )
 
 /** «5 кругов»: в вязании по кругу считаем круги, а не ряды. */
-internal fun roundsWord(n: Int) = "$n ${plural(n, "круг", "круга", "кругов")}"
+internal fun hfRoundsWord(n: Int) = "$n ${plural(n, "круг", "круга", "кругов")}"
 
 /** «круг 7» или «круги 3–9». */
-internal fun roundsRange(from: Int, to: Int) = if (from == to) "круг $from" else "круги $from–$to"
+internal fun hfRoundsRange(from: Int, to: Int) = if (from == to) "круг $from" else "круги $from–$to"
 
-internal fun cap(text: String) = text.replaceFirstChar { it.uppercase() }
+internal fun hfCap(text: String) = text.replaceFirstChar { it.uppercase() }
 
 /** Меньше 16 петель в круге не бывает; если из-за этого изделие больше мерки на четверть и более — предупредить. */
 internal fun oversizeNote(stitches: Int, targetStitches: Double, what: String): String? {
@@ -263,8 +263,8 @@ object CrochetMittens : Pattern {
         if (plainRows < 1) {
             return invalid(
                 GENERAL_ERROR,
-                "Ладонь слишком короткая: до развилки ${roundsWord(palmRows)}, отверстие — 1 круг, кончик — " +
-                    "${roundsWord(tip.rows)}, а вся ладонь — только ${roundsWord(handRows)} (${fmtCm(handCm)} см). " +
+                "Ладонь слишком короткая: до развилки ${hfRoundsWord(palmRows)}, отверстие — 1 круг, кончик — " +
+                    "${hfRoundsWord(tip.rows)}, а вся ладонь — только ${hfRoundsWord(handRows)} (${fmtCm(handCm)} см). " +
                     "Увеличьте длину ладони или уменьшите расстояние от запястья до большого пальца.",
             )
         }
@@ -318,15 +318,15 @@ object CrochetMittens : Pattern {
                 listOf("gauge", "sc", "spiral", "marker"),
             ),
             Step(
-                "Манжета: ${(roundsRange(1, cuffEnd))}",
+                "Манжета: ${(hfRoundsRange(1, cuffEnd))}",
                 "Свяжите $n в. п. и замкните их в кольцо соединительным столбиком, не перекрутив цепочку. " +
-                    "${cap(roundsRange(1, cuffEnd))}: по одному сбн в каждую петлю, ${stitchesWord(n)} в круге. " +
+                    "${hfCap(hfRoundsRange(1, cuffEnd))}: по одному сбн в каждую петлю, ${stitchesWord(n)} в круге. " +
                     "Если запястье заметно уже ладони, манжету вяжите крючком на размер меньше.",
                 listOf("ch", "slst", "sc", "spiral"),
             ),
             Step(
-                "Ладонь до отверстия: ${(roundsRange(cuffEnd + 1, palmEnd))}",
-                "${roundsWord(p.palmRows)} по сбн в каждую петлю, ${stitchesWord(n)} в круге.",
+                "Ладонь до отверстия: ${(hfRoundsRange(cuffEnd + 1, palmEnd))}",
+                "${hfRoundsWord(p.palmRows)} по сбн в каждую петлю, ${stitchesWord(n)} в круге.",
                 listOf("sc"),
             ),
             Step(
@@ -339,28 +339,28 @@ object CrochetMittens : Pattern {
                 listOf("cm_thumb_hole", "ch", "sc"),
             ),
             Step(
-                "Ладонь выше отверстия: ${(roundsRange(plainStart, plainEnd))}",
-                "${roundsWord(p.plainRows)}: по сбн в каждую петлю, а над отверстием — в каждую воздушную петлю " +
+                "Ладонь выше отверстия: ${(hfRoundsRange(plainStart, plainEnd))}",
+                "${hfRoundsWord(p.plainRows)}: по сбн в каждую петлю, а над отверстием — в каждую воздушную петлю " +
                     "цепочки. Петель в круге по-прежнему $n.",
                 listOf("sc"),
             ),
             Step(
-                "Кончик: ${(roundsRange(p.firstTipRound, p.lastRound))}",
-                "${roundsWord(p.tipRows)} с убавками в двух углах (в начале круга и ровно напротив): по 2 убавки подряд, " +
+                "Кончик: ${(hfRoundsRange(p.firstTipRound, p.lastRound))}",
+                "${hfRoundsWord(p.tipRows)} с убавками в двух углах (в начале круга и ровно напротив): по 2 убавки подряд, " +
                     "между углами — сбн. Что вязать в каждом круге — в таблице ниже, в конце останется " +
                     "${stitchesWord(p.tipFinalStitches)}. Оборвите нить, оставив хвост 15 см, протяните его через " +
                     "последние петли, затяните и спрячьте.",
                 listOf("cm_tip_dec", "dec", "gather", "ends"),
             ),
             Step(
-                "Большой палец: ${roundsWord(p.thumbRows)}",
+                "Большой палец: ${hfRoundsWord(p.thumbRows)}",
                 "Вставьте крючок в угол отверстия и закрепите нить. Круг 1: ${stitchesWord(t)}. Сначала 1 сбн в боковой " +
                     "угол отверстия — здесь начало круга, поставьте маркер. Затем по сбн в каждую из $h воздушных петель " +
                     "цепочки (в свободные петли с обратной стороны цепочки), 1 сбн в другой боковой угол и по сбн " +
                     "в каждую из $h пропущенных петель с другой стороны отверстия. Два боковых угла — это те самые " +
                     "два угла, где потом идут убавки. " +
-                    (if (p.thumbPlainRows > 0) "${cap(roundsRange(2, 1 + p.thumbPlainRows))}: сбн в каждую петлю. " else "") +
-                    (if (p.thumbTipRows > 0) "${cap(roundsRange(2 + p.thumbPlainRows, p.thumbRows))}: кончик: в каждом из двух углов по 2 убавки подряд, как в таблице пальца. " else "") +
+                    (if (p.thumbPlainRows > 0) "${hfCap(hfRoundsRange(2, 1 + p.thumbPlainRows))}: сбн в каждую петлю. " else "") +
+                    (if (p.thumbTipRows > 0) "${hfCap(hfRoundsRange(2 + p.thumbPlainRows, p.thumbRows))}: кончик: в каждом из двух углов по 2 убавки подряд, как в таблице пальца. " else "") +
                     "Последние ${stitchesWord(p.thumbFinalStitches)} стяните хвостом нити.",
                 listOf("cm_thumb_pick", "sc", "dec", "cm_tip_dec", "marker", "gather"),
             ),
@@ -421,8 +421,8 @@ object CrochetMittens : Pattern {
         }
         return PatternResult(
             headline = "Свяжите $n в. п. и замкните в кольцо",
-            summary = "${stitchesWord(n)} в круге, ${roundsWord(p.lastRound)} (${fmtCm(total)} см); " +
-                "палец — ${stitchesWord(t)} и ${roundsWord(p.thumbRows)}",
+            summary = "${stitchesWord(n)} в круге, ${hfRoundsWord(p.lastRound)} (${fmtCm(total)} см); " +
+                "палец — ${stitchesWord(t)} и ${hfRoundsWord(p.thumbRows)}",
             steps = steps,
             schematics = listOf(mitten, thumb),
             tables = tables,

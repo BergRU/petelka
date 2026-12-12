@@ -16,6 +16,7 @@ import io.github.bergru.petelka.engine.Preset
 import io.github.bergru.petelka.engine.Pt
 import io.github.bergru.petelka.engine.Region
 import io.github.bergru.petelka.engine.RowTable
+import io.github.bergru.petelka.engine.ShowIf
 import io.github.bergru.petelka.engine.Schematic
 import io.github.bergru.petelka.engine.Step
 import io.github.bergru.petelka.engine.TableRow
@@ -192,26 +193,28 @@ object Amigurumi : Pattern {
         ),
         NumberInput(
             HEIGHT, "Размер", "Высота (длина)", "см", 2.0..60.0,
-            missing = "Введите высоту. Для шара она не нужна: впишите любое число, например то же, что диаметр.",
+            missing = "Введите высоту фигуры.",
             outOfRange = "Высота от 2 до 60 см.",
-            hint = "Для шара поле не используется. Для овала это длина.",
+            hint = "Для овала это длина.",
+            showIf = ShowIf(SHAPE, AmiShape.CYLINDER.name, AmiShape.CONE.name, AmiShape.OVAL.name),
         ),
         ChoiceInput(
-            LID, "Размер", "Верх цилиндра (только для цилиндра)",
+            LID, "Размер", "Верх цилиндра",
             listOf(Option("closed", "Закрыть крышкой"), Option("open", "Оставить открытым")), "closed",
             hint = "Открытый цилиндр подходит для стаканчика или корзинки.",
+            showIf = ShowIf(SHAPE, AmiShape.CYLINDER.name),
         ),
     )
 
     override val example = mapOf(
         Inputs.STITCHES to "14", Inputs.ROWS to "16", SHAPE to AmiShape.BALL.name,
-        DIAM to "10", HEIGHT to "10", LID to "closed",
+        DIAM to "10",
     )
 
     override val presetsLabel = "Подставить готовую фигуру"
     override val presets = listOf(
-        Preset("Мячик 10 см", mapOf(SHAPE to AmiShape.BALL.name, DIAM to "10", HEIGHT to "10")),
-        Preset("Голова 8 см", mapOf(SHAPE to AmiShape.BALL.name, DIAM to "8", HEIGHT to "8")),
+        Preset("Мячик 10 см", mapOf(SHAPE to AmiShape.BALL.name, DIAM to "10")),
+        Preset("Голова 8 см", mapOf(SHAPE to AmiShape.BALL.name, DIAM to "8")),
         Preset("Стаканчик 6×8 см", mapOf(SHAPE to AmiShape.CYLINDER.name, DIAM to "6", HEIGHT to "8", LID to "open")),
         Preset("Туловище 7×10 см", mapOf(SHAPE to AmiShape.CYLINDER.name, DIAM to "7", HEIGHT to "10", LID to "closed")),
         Preset("Морковка 4×10 см", mapOf(SHAPE to AmiShape.CONE.name, DIAM to "4", HEIGHT to "10")),
@@ -219,8 +222,12 @@ object Amigurumi : Pattern {
     )
 
     override fun compute(v: Values): Calc<PatternResult> {
+        val shape = AmiShape.valueOf(v.choice(SHAPE))
+        val diam = v.num(DIAM)
         val input = AmiInput(
-            v.gauge(), AmiShape.valueOf(v.choice(SHAPE)), v.num(DIAM), v.num(HEIGHT), v.choice(LID) == "closed",
+            v.gauge(), shape, diam,
+            if (shape == AmiShape.BALL) diam else v.num(HEIGHT),
+            shape != AmiShape.CYLINDER || v.choice(LID) == "closed",
         )
         return when (val p = plan(input)) {
             is Calc.Ok -> Calc.Ok(result(p.value))
@@ -321,9 +328,6 @@ object Amigurumi : Pattern {
         val notes = buildList {
             if (abs(p.diamCm - i.diamCm) > 0.3) {
                 add("Петель в круге кратно 6, поэтому диаметр вышел ${fmtCm(p.diamCm)} см (вы просили ${fmtCm(i.diamCm)} см).")
-            }
-            if (i.shape == AmiShape.BALL && abs(i.heightCm - i.diamCm) > 0.01) {
-                add("Для шара высота не нужна: взят диаметр.")
             }
             if (i.shape == AmiShape.BALL || i.shape == AmiShape.OVAL) {
                 if (p.straightRounds == 0) {

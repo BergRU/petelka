@@ -218,4 +218,25 @@ class AmigurumiTest {
             assertTrue(c is Calc.Ok, pr.title)
         }
     }
+
+    @Test
+    fun `высота и верх скрыты, когда не нужны`() {
+        val inputs = Amigurumi.inputs
+        val height = inputs.first { it.id == Amigurumi.HEIGHT }
+        val lid = inputs.first { it.id == Amigurumi.LID }
+        fun raw(shape: AmiShape) = Amigurumi.example + (Amigurumi.SHAPE to shape.name)
+        assertTrue(!height.isVisible(raw(AmiShape.BALL), inputs))
+        assertTrue(height.isVisible(raw(AmiShape.CONE), inputs))
+        assertTrue(height.isVisible(raw(AmiShape.OVAL), inputs))
+        assertTrue(lid.isVisible(raw(AmiShape.CYLINDER), inputs))
+        assertTrue(!lid.isVisible(raw(AmiShape.CONE), inputs))
+        // шар считается без высоты, высота равна диаметру
+        val ball = Amigurumi.calculate(raw(AmiShape.BALL))
+        assertTrue(ball is Calc.Ok)
+        // конус без высоты — ошибка именно по полю высоты
+        val cone = Amigurumi.calculate(raw(AmiShape.CONE))
+        assertTrue(cone is Calc.Invalid && cone.errors.keys == setOf(Amigurumi.HEIGHT))
+        // конус без «верха цилиндра» считается
+        assertTrue(Amigurumi.calculate(raw(AmiShape.CONE) + (Amigurumi.HEIGHT to "8")) is Calc.Ok)
+    }
 }

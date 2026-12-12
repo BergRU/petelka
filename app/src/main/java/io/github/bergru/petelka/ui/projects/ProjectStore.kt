@@ -4,11 +4,26 @@ package io.github.bergru.petelka.ui.projects
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.util.AtomicFile
+import android.widget.Toast
+import io.github.bergru.petelka.engine.Patterns
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
+import java.io.FileNotFoundException
+import java.io.FileOutputStream
+import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.Executors
 
 /** Сохранённый проект: расчёт изделия и всё, что вы отмечаете по ходу работы. */
 data class Project(
@@ -25,48 +40,84 @@ data class Project(
 )
 
 /**
- * Проекты в одном JSON-файле во внутренней памяти приложения. Запись атомарная: сначала во
- * временный файл, потом переименование. Битый файл не роняет приложение: копия остаётся как `.bad`.
+ * Проекты в одном JSON-файле во внутренней памяти приложения.
+ * Список живёт в памяти как неизменяемая копия; под короткой блокировкой он только заменяется.
+ * Запись на диск идёт в отдельном потоке через [AtomicFile]. Битый файл не роняет приложение:
+ * копия остаётся как `projects.json.bad-<время>`. Ошибка чтения (не порча) файл не трогает.
  */
 object ProjectStore {
+    const val MAX_ROW = 99_999
+    const val MAX_NAME = 80
+    const val MAX_NOTES = 5000
+    const val SAVE_FAILED = "Не удалось сохранить: мало места на телефоне."
+
     private const val FILE = "projects.json"
     private const val PHOTO_DIR = "project_photos"
-    private const val MAX_ROW = 99_999
     private val PHOTO_NAME = Regex("^[0-9a-f-]{36}\\.jpg$")
 
-    private var cache: MutableList<Project>? = null
+    private val lock = Any()
+    private var cache: List<Project>? = null
+    private val main = Handler(Looper.getMainLooper())
+    private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "petelka-projects-io").apply { isDaemon = true } }
 
-    @Synchronized
-    fun list(context: Context): List<Project> = load(context).toList()
+    fun list(context: Context): List<Project> = synchronized(lock) { load(context) } ?: emptyList()
 
-    @Synchronized
-    fun get(context: Context, id: String): Project? = load(context).firstOrNull { it.id == id }
+    fun get(context: Context, id: String): Project? = list(context).firstOrNull { it.id == id }
 
-    @Synchronized
-    fun create(context: Context, patternId: String, name: String, values: Map<String, String>): Project {
-        val p = Project(UUID.randomUUID().toString(), patternId, name, values, System.currentTimeMillis())
-        val all = load(context)
-        all.add(0, p)
-        persist(context, all)
-        return p
+    /** Название по умолчанию: «<изделие> от <дата>». */
+    fun defaultName(patternId: String, createdAt: Long = System.currentTimeMillis()): String {
+        val date = SimpleDateFormat("dd.MM.yyyy", Locale.forLanguageTag("ru")).format(Date(createdAt))
+        return "${Patterns.byId(patternId)?.title ?: "Проект"} от $date"
     }
 
-    @Synchronized
-    fun update(context: Context, project: Project) {
-        val all = load(context)
-        val i = all.indexOfFirst { it.id == project.id }
-        if (i < 0) return
-        all[i] = project.copy(row = project.row.coerceIn(1, MAX_ROW), repeats = project.repeats.coerceIn(0, MAX_ROW))
-        persist(context, all)
+    /** Создаёт проект; [onDone] вызывается в главном потоке: записано на диск или нет. */
+    fun create(context: Context, patternId: String, name: String, values: Map<String, String>, onDone: (Project?) -> Unit) {
+        val p = Project(UUID.randomUUID().toString(), patternId, name.take(MAX_NAME), values, System.currentTimeMillis())
+        val ok = synchronized(lock) {
+            val cur = load(context)
+            if (cur == null) false else { cache = listOf(p) + cur; true }
+        }
+        if (!ok) { main.post { onDone(null) }; return }
+        scheduleWrite(context) { saved -> onDone(if (saved) p else null) }
     }
 
-    @Synchronized
+    /**
+     * Меняет проект [id] функцией над актуальным значением (устаревшая копия экрана не затрёт чужие поля).
+     * Возвращает новое значение или null, если проекта нет.
+     */
+    fun update(context: Context, id: String, f: (Project) -> Project): Project? {
+        var result: Project? = null
+        synchronized(lock) {
+            val cur = load(context) ?: return null
+            val i = cur.indexOfFirst { it.id == id }
+            if (i < 0) return null
+            val old = cur[i]
+            val np = f(old).let {
+                it.copy(
+                    id = old.id,
+                    name = it.name.take(MAX_NAME),
+                    notes = it.notes.take(MAX_NOTES),
+                    row = it.row.coerceIn(1, MAX_ROW),
+                    repeats = it.repeats.coerceIn(0, MAX_ROW),
+                )
+            }
+            cache = cur.toMutableList().also { l -> l[i] = np }
+            result = np
+        }
+        scheduleWrite(context, null)
+        return result
+    }
+
     fun delete(context: Context, id: String) {
-        val all = load(context)
-        val p = all.firstOrNull { it.id == id } ?: return
+        var removed: Project? = null
+        synchronized(lock) {
+            val cur = load(context) ?: return
+            removed = cur.firstOrNull { it.id == id }
+            if (removed != null) cache = cur.filter { it.id != id }
+        }
+        val p = removed ?: return
+        scheduleWrite(context, null)
         p.photos.forEach { photoFile(context, it)?.delete() }
-        all.remove(p)
-        persist(context, all)
     }
 
     /** Файл фото по имени. Имя проверяется, путь обязан лежать внутри папки фото. */
@@ -74,45 +125,77 @@ object ProjectStore {
         if (!PHOTO_NAME.matches(name)) return null
         val dir = File(context.filesDir, PHOTO_DIR)
         val f = File(dir, name)
-        return if (f.canonicalFile.parentFile == dir.canonicalFile) f else null
-    }
-
-    /** Копирует выбранную картинку в память приложения (уменьшив до 1600 пикселей) и возвращает имя файла. */
-    @Synchronized
-    fun addPhoto(context: Context, projectId: String, uri: Uri): String? {
-        val p = get(context, projectId) ?: return null
         return try {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            val big = maxOf(bounds.outWidth, bounds.outHeight)
-            if (big <= 0) return null
-            var sample = 1
-            while (big / sample > 3200) sample *= 2
-            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            val bmp = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
-                ?: return null
-            val scale = 1600f / maxOf(bmp.width, bmp.height)
-            val out = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true) else bmp
-            val name = UUID.randomUUID().toString() + ".jpg"
-            val file = photoFile(context, name) ?: return null
-            file.parentFile?.mkdirs()
-            file.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 88, it) }
-            update(context, p.copy(photos = p.photos + name))
-            name
-        } catch (e: Exception) {
+            if (f.canonicalFile.parentFile == dir.canonicalFile) f else null
+        } catch (e: IOException) {
             null
         }
     }
 
-    @Synchronized
-    fun removePhoto(context: Context, projectId: String, name: String) {
-        val p = get(context, projectId) ?: return
-        if (name !in p.photos) return
-        photoFile(context, name)?.delete()
-        update(context, p.copy(photos = p.photos - name))
+    /**
+     * Копирует выбранную картинку в память приложения: учитывает поворот из EXIF, уменьшает до 1600 пикселей.
+     * Тяжёлая работа идёт без блокировки; вызывать не из главного потока.
+     */
+    fun addPhoto(context: Context, projectId: String, uri: Uri): Boolean {
+        if (get(context, projectId) == null) return false
+        var tmp: File? = null
+        try {
+            val resolver = context.contentResolver
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            val big = maxOf(bounds.outWidth, bounds.outHeight)
+            if (big <= 0) return false
+            var sample = 1
+            while (big / sample > 3200) sample *= 2
+            val bmp = resolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+            } ?: return false
+            val orientation = try {
+                resolver.openInputStream(uri)?.use {
+                    ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+                } ?: ExifInterface.ORIENTATION_NORMAL
+            } catch (e: Exception) {
+                ExifInterface.ORIENTATION_NORMAL
+            }
+            val m = Matrix()
+            when (orientation) {
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.postScale(-1f, 1f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.postScale(1f, -1f)
+                ExifInterface.ORIENTATION_TRANSPOSE -> { m.postRotate(90f); m.postScale(-1f, 1f) }
+                ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90f)
+                ExifInterface.ORIENTATION_TRANSVERSE -> { m.postRotate(-90f); m.postScale(-1f, 1f) }
+                ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(-90f)
+            }
+            val scale = 1600f / maxOf(bmp.width, bmp.height)
+            if (scale < 1f) m.postScale(scale, scale)
+            val out = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+
+            val name = UUID.randomUUID().toString() + ".jpg"
+            val file = photoFile(context, name) ?: return false
+            file.parentFile?.mkdirs()
+            tmp = File(file.parentFile, "$name.tmp")
+            val ok = FileOutputStream(tmp).use { out.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+            if (!ok || !tmp.renameTo(file)) return false
+            tmp = null
+            val saved = update(context, projectId) { it.copy(photos = it.photos + name) }
+            if (saved == null) { file.delete(); return false }
+            return true
+        } catch (e: Exception) {
+            return false
+        } catch (e: OutOfMemoryError) {
+            return false
+        } finally {
+            tmp?.delete()
+        }
     }
 
-    /** Маленькая картинка для списка фото. */
+    fun removePhoto(context: Context, projectId: String, name: String) {
+        update(context, projectId) { it.copy(photos = it.photos - name) }
+        photoFile(context, name)?.delete()
+    }
+
+    /** Картинка для списка фото (~[maxSide] пикселей) или null, если файла нет или он не читается. */
     fun thumbnail(context: Context, name: String, maxSide: Int): Bitmap? {
         val f = photoFile(context, name)?.takeIf { it.exists() } ?: return null
         return try {
@@ -123,23 +206,40 @@ object ProjectStore {
             BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })
         } catch (e: Exception) {
             null
+        } catch (e: OutOfMemoryError) {
+            null
         }
     }
 
     // ───────────── файл ─────────────
 
-    private fun load(context: Context): MutableList<Project> {
+    /** Вызывать под [lock]. null — файл не удалось прочитать (повторим при следующем обращении). */
+    private fun load(context: Context): List<Project>? {
         cache?.let { return it }
-        val file = File(context.filesDir, FILE)
-        val list = mutableListOf<Project>()
-        if (file.exists()) {
-            try {
-                val arr = JSONObject(file.readText()).getJSONArray("projects")
-                for (i in 0 until arr.length()) parse(arr.getJSONObject(i))?.let { list.add(it) }
-            } catch (e: Exception) {
-                try { file.copyTo(File(context.filesDir, "$FILE.bad"), overwrite = true) } catch (_: Exception) {}
-                list.clear()
+        val dir = context.filesDir
+        val af = AtomicFile(File(dir, FILE))
+        val bytes = try {
+            af.readFully()
+        } catch (e: FileNotFoundException) {
+            cache = emptyList()
+            return cache
+        } catch (e: IOException) {
+            return null
+        }
+        val list = ArrayList<Project>()
+        try {
+            val arr = JSONObject(String(bytes, Charsets.UTF_8)).getJSONArray("projects")
+            val seen = HashSet<String>()
+            for (i in 0 until arr.length()) {
+                val p = try { arr.optJSONObject(i)?.let { parse(it) } } catch (e: Exception) { null } ?: continue
+                if (seen.add(p.id)) list.add(p)
             }
+        } catch (e: JSONException) {
+            try {
+                val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+                File(dir, "$FILE.bad-$stamp").writeBytes(bytes)
+            } catch (_: Exception) {}
+            list.clear()
         }
         cache = list
         return list
@@ -148,25 +248,37 @@ object ProjectStore {
     private fun parse(o: JSONObject): Project? {
         val id = o.optString("id")
         val patternId = o.optString("patternId")
-        if (id.isBlank() || patternId.isBlank()) return null
+        if (id.isBlank() || id == "null" || patternId.isBlank() || patternId == "null") return null
         val vals = o.optJSONObject("values")
         val values = vals?.keys()?.asSequence()?.associateWith { vals.optString(it) }.orEmpty()
         val photosArr = o.optJSONArray("photos")
-        val photos = (0 until (photosArr?.length() ?: 0)).map { photosArr!!.optString(it) }.filter { PHOTO_NAME.matches(it) }
+        val photos = (0 until (photosArr?.length() ?: 0)).map { photosArr!!.optString(it) }.filter { PHOTO_NAME.matches(it) }.distinct()
+        val created = o.optLong("createdAt")
+        val name = o.optString("name").trim().takeIf { it.isNotEmpty() && it != "null" }?.take(MAX_NAME)
+            ?: defaultName(patternId, if (created > 0) created else System.currentTimeMillis())
+        val notes = o.optString("notes").takeIf { it != "null" }.orEmpty().take(MAX_NOTES)
         return Project(
-            id = id,
-            patternId = patternId,
-            name = o.optString("name", "Проект"),
-            values = values,
-            createdAt = o.optLong("createdAt"),
+            id = id, patternId = patternId, name = name, values = values, createdAt = created,
             row = o.optInt("row", 1).coerceIn(1, MAX_ROW),
             repeats = o.optInt("repeats", 0).coerceIn(0, MAX_ROW),
-            notes = o.optString("notes"),
-            photos = photos,
+            notes = notes, photos = photos,
         )
     }
 
-    private fun persist(context: Context, all: List<Project>) {
+    /** Ставит запись последней копии списка в очередь. [onDone] — в главном потоке; без него ошибка показывается сама. */
+    private fun scheduleWrite(context: Context, onDone: ((Boolean) -> Unit)?) {
+        val app = context.applicationContext
+        io.execute {
+            val snap = synchronized(lock) { cache } ?: return@execute
+            val ok = writeFile(app, snap)
+            main.post {
+                if (onDone != null) onDone(ok)
+                else if (!ok) Toast.makeText(app, SAVE_FAILED, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun writeFile(context: Context, all: List<Project>): Boolean {
         val arr = JSONArray()
         all.forEach { p ->
             arr.put(
@@ -177,17 +289,17 @@ object ProjectStore {
                     .put("notes", p.notes).put("photos", JSONArray(p.photos)),
             )
         }
-        val text = JSONObject().put("version", 1).put("projects", arr).toString()
-        val tmp = File(context.filesDir, "$FILE.tmp")
-        val dest = File(context.filesDir, FILE)
-        try {
-            tmp.writeText(text)
-            if (!tmp.renameTo(dest)) {
-                dest.delete()
-                tmp.renameTo(dest)
-            }
-        } catch (e: Exception) {
-            // память переполнена: проекты остаются в памяти до закрытия приложения
+        val bytes = JSONObject().put("version", 1).put("projects", arr).toString().toByteArray(Charsets.UTF_8)
+        val af = AtomicFile(File(context.filesDir, FILE))
+        var out: FileOutputStream? = null
+        return try {
+            out = af.startWrite()
+            out.write(bytes)
+            af.finishWrite(out)
+            true
+        } catch (e: IOException) {
+            if (out != null) af.failWrite(out)
+            false
         }
     }
 }

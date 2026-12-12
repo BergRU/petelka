@@ -30,16 +30,27 @@ import androidx.compose.ui.unit.dp
 import io.github.bergru.petelka.engine.Pattern
 import io.github.bergru.petelka.engine.Patterns
 import io.github.bergru.petelka.ui.TopBar
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /** Сохранение расчёта в проекты. */
 object ProjectActions {
+    /** Проект, сохранённый последним в этой работе приложения: повторное нажатие не плодит копии. */
+    private var lastSavedId: String? = null
+
     fun save(context: Context, pattern: Pattern, values: Map<String, String>) {
-        val date = SimpleDateFormat("dd.MM.yyyy", Locale.forLanguageTag("ru")).format(Date())
-        ProjectStore.create(context, pattern.id, "${pattern.title} от $date", values)
-        Toast.makeText(context, "Сохранено в мои проекты", Toast.LENGTH_SHORT).show()
+        val app = context.applicationContext
+        val last = lastSavedId?.let { ProjectStore.get(app, it) }
+        if (last != null && last.patternId == pattern.id && last.values == values) {
+            Toast.makeText(app, "Этот расчёт уже в моих проектах", Toast.LENGTH_SHORT).show()
+            return
+        }
+        ProjectStore.create(app, pattern.id, ProjectStore.defaultName(pattern.id), values) { p ->
+            if (p != null) {
+                lastSavedId = p.id
+                Toast.makeText(app, "Сохранено в мои проекты", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(app, ProjectStore.SAVE_FAILED, Toast.LENGTH_LONG).show()
+            }
+        }
     }
 }
 
@@ -95,7 +106,7 @@ fun ProjectsScreen(onBack: () -> Unit, onOpenProject: (projectId: String) -> Uni
             confirmButton = {
                 TextButton(onClick = {
                     if (text.isNotBlank()) {
-                        ProjectStore.update(context, p.copy(name = text.trim()))
+                        ProjectStore.update(context, p.id) { it.copy(name = text.trim()) }
                         projects = ProjectStore.list(context)
                     }
                     renaming = null

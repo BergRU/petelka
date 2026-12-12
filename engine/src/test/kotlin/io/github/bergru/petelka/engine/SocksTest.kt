@@ -65,19 +65,22 @@ class SocksTest {
         // мысок: (44 − 8) / 4 = 9 убавок, 5 из них через круг → 14 рядов
         assertEquals(14, p.toe.rows)
         assertEquals(5, p.toe.spaced)
-        // стопа до мыска: (24 − 14/3) см ≈ 19,3 см = 58 рядов; пятка вдоль стопы 14 + 10 = 24 → гладь 34
-        assertEquals(34, p.footPlain)
-        assertEquals(139, p.totalRows)
+        // носок на 0,7 см короче стопы: (24 − 0,7 − 14/3) см ≈ 18,6 см = 56 рядов;
+        // пятка вдоль стопы 14 + 10 = 24 → гладь 32
+        assertEquals(32, p.footPlain)
+        assertEquals(137, p.totalRows)
         assertConsistent(p)
     }
 
     @Test
     fun `бумеранг не меняет число петель и сходится`() {
         val p = ok(adult38.copy(heel = HeelType.BOOMERANG))
-        // середина 40% от 22 = 8,8 → 9; рядов в одну сторону 13; пятка 26 рядов
-        assertEquals(9, p.middle)
-        assertEquals(13, p.side)
-        assertEquals(26, p.heelRowCount)
+        // пятка вдоль стопы как у стенки: 24 ряда → в одну сторону 12, середина 22 − 12 = 10 (чётное)
+        assertEquals(10, p.middle)
+        assertEquals(12, p.side)
+        assertEquals(24, p.heelRowCount)
+        // стопа та же, что у пятки со стенкой
+        assertEquals(ok(adult38).footPlain, p.footPlain)
         assertConsistent(p)
     }
 
@@ -121,6 +124,46 @@ class SocksTest {
         val r = Socks.plan(SockInput(Gauge(8.0, 10.0), 10.0, 12.0, 5.0, 2.0))
         assertTrue(r is Calc.Invalid)
         assertTrue(Socks.GIRTH in r.errors)
+    }
+
+    @Test
+    fun `длина стопы у обеих пяток совпадает`() {
+        for (size in FOOT_SIZES) {
+            val a = Socks.plan(SockInput(g, size.girthCm, size.lengthCm, 8.0, 3.0, heel = HeelType.FLAP))
+            val b = Socks.plan(SockInput(g, size.girthCm, size.lengthCm, 8.0, 3.0, heel = HeelType.BOOMERANG))
+            if (a is Calc.Ok && b is Calc.Ok) {
+                // ряды от начала пятки до начала мыска (вдоль стопы) совпадают
+                val fa = a.value.heelRowCount - a.value.flapRows + a.value.footPlain
+                val fb = b.value.heelRowCount + b.value.footPlain
+                assertEquals(fa, fb, "размер ${size.shoe}")
+                assertEquals(0, b.value.middle % 2)
+            }
+        }
+    }
+
+    @Test
+    fun `таблица размеров стопы растёт с размером без повторов`() {
+        FOOT_SIZES.zipWithNext().forEach { (a, b) ->
+            assertTrue(b.lengthCm > a.lengthCm, "длина ${a.shoe}→${b.shoe}")
+            assertTrue(b.girthCm > a.girthCm, "обхват ${a.shoe}→${b.shoe}: ${a.girthCm}, ${b.girthCm}")
+        }
+    }
+
+    @Test
+    fun `склонения и номера рядов в текстах`() {
+        val bad = Regex("""(?<!последних )(\d+) (петель|петли|петля)""")
+        for (heel in HeelType.entries) for (size in listOf(FOOT_SIZES.first(), FOOT_SIZES[10], FOOT_SIZES.last())) {
+            val plan = ok(SockInput(g, size.girthCm, size.lengthCm, 0.0, 1.0, heel = heel))
+            val r = Socks.result(plan)
+            val texts = r.steps.map { it.text } + r.tables.flatMap { t -> t.rows.map { it.cells[1.coerceAtMost(it.cells.size - 1)] } }
+            for (text in texts) {
+                bad.findAll(text).forEach {
+                    val n = it.groupValues[1].toInt()
+                    assertEquals(plural(n, "петля", "петли", "петель"), it.groupValues[2], "«$text»")
+                }
+                Regex("""Ряды (\d+)–(\d+)""").findAll(text).forEach { assertTrue(it.groupValues[1] != it.groupValues[2], "«$text»") }
+            }
+        }
     }
 
     @Test

@@ -73,6 +73,8 @@ class MittensTest {
     fun `прорезь на нитке`() {
         val p = ok(womanM.copy(method = ThumbMethod.WASTE))
         assertEquals(7, p.wasteStitches) // 16 / 2 − 1
+        // нитка посередине высоты отверстия: начало 26 + половина от 16 рядов
+        assertEquals(34, p.holdRow)
         assertConsistent(p)
     }
 
@@ -98,6 +100,41 @@ class MittensTest {
     }
 
     @Test
+    fun `верх с ростом размера не начинается раньше`() {
+        var prev = 0
+        for (h in HAND_SIZES.drop(4)) {
+            val p = ok(MittenInput(g, h.palmCm, h.lengthCm, h.thumbCm, 5.0))
+            assertTrue(p.tipStart >= prev, "${h.title}: верх с ряда ${p.tipStart}, раньше было $prev")
+            prev = p.tipStart
+        }
+    }
+
+    @Test
+    fun `клин не ломается на мужских размерах и толстой пряже`() {
+        for (h in HAND_SIZES.takeLast(3)) for (gg in listOf(Gauge(22.0, 30.0), Gauge(14.0, 20.0), Gauge(30.0, 40.0))) {
+            val p = ok(MittenInput(gg, h.palmCm, h.lengthCm, h.thumbCm, 6.0))
+            assertTrue(p.every >= 1)
+            assertConsistent(p)
+        }
+    }
+
+    @Test
+    fun `склонения и номера рядов в текстах`() {
+        val bad = Regex("""(?<!последних )(\d+) (петель|петли|петля)""")
+        for (m in ThumbMethod.entries) for (h in listOf(HAND_SIZES.first(), HAND_SIZES[7], HAND_SIZES.last())) {
+            val r = Mittens.result(ok(MittenInput(g, h.palmCm, h.lengthCm, h.thumbCm, 4.0, method = m)))
+            val texts = r.steps.map { it.text } + r.tables.flatMap { t -> t.rows.map { it.cells[1.coerceAtMost(it.cells.size - 1)] } }
+            for (text in texts) {
+                bad.findAll(text).forEach {
+                    val n = it.groupValues[1].toInt()
+                    assertEquals(plural(n, "петля", "петли", "петель"), it.groupValues[2], "«$text»")
+                }
+                Regex("""Ряды (\d+)–(\d+)""").findAll(text).forEach { assertTrue(it.groupValues[1] != it.groupValues[2], "«$text»") }
+            }
+        }
+    }
+
+    @Test
     fun `малыш и самый большой размер`() {
         assertConsistent(ok(MittenInput(Gauge(30.0, 40.0), 9.0, 7.0, 2.0, 1.0)))
         assertConsistent(ok(MittenInput(Gauge(22.0, 30.0), 28.0, 26.0, 10.0, 15.0)))
@@ -105,7 +142,7 @@ class MittensTest {
 
     @Test
     fun `слишком короткая кисть — ошибка у поля длины кисти`() {
-        val r = Mittens.plan(womanM.copy(handCm = 7.0))
+        val r = Mittens.plan(womanM.copy(palmCm = 28.0, handCm = 7.0))
         assertTrue(r is Calc.Invalid)
         assertTrue(Mittens.HAND in r.errors, "${r.errors}")
     }

@@ -23,6 +23,7 @@ import io.github.bergru.petelka.engine.Term
 import io.github.bergru.petelka.engine.Values
 import io.github.bergru.petelka.engine.fmtCm
 import io.github.bergru.petelka.engine.invalid
+import io.github.bergru.petelka.engine.plural
 import io.github.bergru.petelka.engine.rect
 import io.github.bergru.petelka.engine.roundToMultiple
 import io.github.bergru.petelka.engine.rowsWord
@@ -106,6 +107,9 @@ object Socks : Pattern {
     /** Меньше такого числа петель носок не получится: пятка и мысок не поместятся. */
     const val MIN_STITCHES = 16
 
+    /** На сколько сантиметров готовый носок короче стопы. */
+    const val SHORTER_CM = 0.7
+
     override val inputs = Inputs.knitGauge("гладью") + listOf(
         NumberInput(
             GIRTH, "Размер", "Обхват стопы", "см", 8.0..35.0,
@@ -179,7 +183,7 @@ object Socks : Pattern {
         if (s < MIN_STITCHES) {
             return invalid(
                 GIRTH,
-                "При такой плотности и обхвате выходит всего $s ${if (s == 1) "петля" else "петель"}: на носок это мало. " +
+                "При такой плотности и обхвате выходит всего ${stitchesWord(s)}: на носок это мало. " +
                     "Возьмите более тонкую пряжу или проверьте плотность образца.",
             )
         }
@@ -192,29 +196,35 @@ object Socks : Pattern {
         val toe = Tips.plan(s, 8, 4, g.rowsFor(maxOf(3.5, input.footCm * 0.2)))
         val toeCm = g.cmOfRows(toe.rows)
 
+        // Геометрия пятки со стенкой считается всегда: по ней же выравнивается длина стопы у «бумеранга».
+        // Стенка: высота ≈ 0,7 ширины (чётное число рядов).
+        var flapRows = maxOf(2, (g.cmOfStitches(f) * 0.7 * g.rowsPerCm / 2).roundToInt() * 2)
+        val flapMiddle = maxOf(4, 2 * (f / 6.0).roundToInt())
+        val flapSide = (f - flapMiddle) / 2
+        // Клинья: лишних петель после подбора D = середина + ряды стенки + 2 − половина; не меньше нуля.
+        val minFlap = f - flapMiddle - 2
+        if (flapRows < minFlap && input.heel == HeelType.FLAP) {
+            flapRows = minFlap
+            notes += "Стенку пришлось сделать чуть выше ($flapRows рядов), чтобы клинья сошлись."
+        } else if (flapRows < minFlap) flapRows = minFlap
+        val flapGusset = flapMiddle + flapRows + 2 - f
+        // Ряды пятки вдоль стопы: подрезание и клинья. Для «бумеранга» берём то же число — стопа получается одной длины.
+        val refAxis = 2 * flapSide + (if (flapGusset == 0) 1 else flapGusset)
+
         val heelRows = ArrayList<HeelRow>()
-        var flapRows = 0
         val middle: Int
         val side: Int
         var pickup = 0
         var gusset = 0
-        val heelAxis: Int // ряды пятки, которые идут вдоль стопы
+        val heelAxis: Int
 
         if (input.heel == HeelType.FLAP) {
-            // Стенка: высота ≈ 0,7 ширины (чётное число рядов).
-            flapRows = maxOf(2, (g.cmOfStitches(f) * 0.7 * g.rowsPerCm / 2).roundToInt() * 2)
-            middle = maxOf(4, 2 * (f / 6.0).roundToInt())
-            side = (f - middle) / 2
-            // Клинья: лишних петель после подбора D = середина + ряды стенки + 2 − половина; не меньше нуля.
-            val minFlap = f - middle - 2
-            if (flapRows < minFlap) {
-                flapRows = minFlap
-                notes += "Стенку пришлось сделать чуть выше ($flapRows рядов), чтобы клинья сошлись."
-            }
+            middle = flapMiddle
+            side = flapSide
             pickup = flapRows / 2 + 1
-            gusset = middle + flapRows + 2 - f
+            gusset = flapGusset
             val gussetRows = if (gusset == 0) 1 else gusset
-            heelAxis = 2 * side + gussetRows
+            heelAxis = refAxis
             var row = heelStart
             for (i in 1..flapRows) {
                 heelRows += HeelRow(
@@ -237,34 +247,36 @@ object Socks : Pattern {
                 val dec = i % 2 == 0
                 val count = full - (if (dec) i else i - 1)
                 val text = when {
-                    i == 1 -> "Круг с подбором: пятка, $pickup петель по краю стенки, подъём, $pickup по другому краю"
+                    i == 1 -> "Круг с подбором: пятка, ${stitchesWord(pickup)} по краю стенки, подъём, ${stitchesWord(pickup)} по другому краю"
                     dec -> "Убавки с двух сторон подъёма (−2)"
                     else -> "Все петли лицевыми"
                 }
                 heelRows += HeelRow(row++, text, count, highlight = dec || i == 1)
             }
         } else {
-            // Бумеранг: укороченные ряды на подошве. Середина ≈ 40% подошвы.
-            middle = maxOf(4, (f * 0.4).roundToInt()).coerceAtMost(f - 2)
+            // Бумеранг: укороченные ряды на подошве. Середина — чётное число, подобранное так,
+            // чтобы пятка занимала столько же рядов вдоль стопы, сколько пятка со стенкой.
+            middle = (2 * ((f - refAxis / 2.0) / 2.0).roundToInt()).coerceIn(4, f - 2)
             side = f - middle
             heelAxis = 2 * side
             var row = heelStart
             for (j in 1..side) {
                 val face = if (j % 2 == 1) "Лицевая сторона" else "Изнанка"
-                heelRows += HeelRow(row++, "$face: ${f - j} петель, обернуть следующую, повернуть", f - j, true)
+                heelRows += HeelRow(row++, "$face: ${stitchesWord(f - j)}, обернуть следующую, повернуть", f - j, true)
             }
             for (k in 1..side) {
                 val face = if ((side + k) % 2 == 1) "Лицевая сторона" else "Изнанка"
                 val tail = if (k == side) " (вся подошва)" else ", обернуть следующую, повернуть"
-                heelRows += HeelRow(row++, "$face: ${middle + k} петель$tail, обёртки провязать вместе с петлями", middle + k, true)
+                heelRows += HeelRow(row++, "$face: ${stitchesWord(middle + k)}$tail, обёртки провязать вместе с петлями", middle + k, true)
             }
         }
 
         val heelRowCount = heelRows.size
-        val footToToe = g.rowsFor(input.footCm - toeCm)
+        // Носок вяжут короче стопы: трикотаж чуть растягивается по длине и мысок должен плотно облегать пальцы.
+        val footToToe = g.rowsFor(input.footCm - SHORTER_CM - toeCm)
         val footPlain = footToToe - heelAxis
         if (footPlain < 0) {
-            val needCm = toeCm + g.cmOfRows(heelAxis)
+            val needCm = SHORTER_CM + toeCm + g.cmOfRows(heelAxis)
             return invalid(
                 FOOT,
                 "Для такой плотности пятка и мысок займут около ${fmtCm(needCm)} см, а длина стопы ${fmtCm(input.footCm)} см — " +
@@ -360,8 +372,9 @@ object Socks : Pattern {
                 Step(
                     "Что получится",
                     "Носок по окружности ${fmtCm(p.circumferenceCm)} см (на ${fmtCm(diff)} см меньше стопы, он растянется), " +
-                        "всего ${rowsWord(p.totalRows)}. Петель ${p.stitches}: половина ($f) — подошва, " +
-                        "половина — подъём. Начало круга — середина подошвы.",
+                        "всего ${rowsWord(p.totalRows)}. Всего ${stitchesWord(p.stitches)}: первые $f от маркера — подошва, " +
+                        "остальные $f — подъём. Маркер стоит на боковой стороне стопы, там, где подошва переходит в подъём. " +
+                        "Готовый носок будет примерно на ${fmtCm(Socks.SHORTER_CM)} см короче стопы: трикотаж растянется.",
                     listOf("gauge"),
                 )
             )
@@ -369,22 +382,22 @@ object Socks : Pattern {
                 Step(
                     "Набор петель",
                     "Наберите ${stitchesWord(p.stitches)}, распределите на чулочные спицы (${splitEvenly(p.stitches, 4).joinToString(" + ")}) " +
-                        "и соедините в круг, не перекручивая набор. Подошва — первые $f петель, подъём — вторые $f. " +
-                        "В начале круга поставьте маркер.",
+                        "и соедините в круг, не перекручивая набор. Поставьте маркер в начале круга: это край подошвы. " +
+                        "Подошва — первые ${stitchesWord(f)} после маркера, подъём — вторые $f.",
                     listOf("cast_on", "dpn", "join_round", "marker"),
                 )
             )
             add(
                 Step(
                     "Резинка",
-                    "Ряды 1–${p.cuffRows}: резинка ${i.rib.title}, всего ${rowsWord(p.cuffRows)} (около ${fmtCm(p.gauge.cmOfRows(p.cuffRows))} см).",
+                    "${rowRange(1, p.cuffRows)}: резинка ${i.rib.title}, всего ${rowsWord(p.cuffRows)} (около ${fmtCm(p.gauge.cmOfRows(p.cuffRows))} см).",
                     listOf(i.rib.term, "knit", "purl"),
                 )
             )
             if (p.legRows > 0) add(
                 Step(
                     "Паголенок",
-                    "Ряды ${p.cuffRows + 1}–${p.cuffRows + p.legRows}: все петли лицевыми, всего ${rowsWord(p.legRows)}.",
+                    "${rowRange(p.cuffRows + 1, p.cuffRows + p.legRows)}: все петли лицевыми, всего ${rowsWord(p.legRows)}.",
                     listOf("stockinette", "knit"),
                 )
             )
@@ -394,7 +407,7 @@ object Socks : Pattern {
                 add(
                     Step(
                         "Пятка: стенка",
-                        "Вяжите только подошвой (${stitchesWord(f)}), подъём отложите на спицах. Ряды $a–$b (${rowsWord(p.flapRows)}) " +
+                        "Вяжите только подошвой (${stitchesWord(f)}), подъём отложите на спицах. ${rowRange(a, b)} (${rowsWord(p.flapRows)}) " +
                             "вяжите туда и обратно: на лицевой стороне «снять 1 петлю, 1 лицевая» до конца, на изнанке — " +
                             "«снять 1, остальные изнаночными». Так стенка получится плотной.",
                         listOf("heel_flap", "slip_stitch", "flat"),
@@ -404,7 +417,7 @@ object Socks : Pattern {
                 add(
                     Step(
                         "Пятка: подрезание",
-                        "Ряды ${b + 1}–$d (${rowsWord(2 * p.side)}): середина ${p.middle} петель, по ${p.side} петель с краёв. " +
+                        "${rowRange(b + 1, d)} (${rowsWord(2 * p.side)}): середина — ${stitchesWord(p.middle)}, по ${stitchesWord(p.side)} с краёв. " +
                             "Каждым рядом присоединяйте одну боковую петлю к середине (ssk на лицевой стороне, 2 вместе изнаночной на изнанке), " +
                             "пока боковые петли не закончатся. Останется ${stitchesWord(p.middle)}. Подробно — в таблице.",
                         listOf("heel_turn", "ssk"),
@@ -413,13 +426,13 @@ object Socks : Pattern {
                 add(
                     Step(
                         "Клинья",
-                        "Ряды ${d + 1}–${d + p.gussetRounds}: провяжите ${p.middle / 2} петель пятки, поставьте маркер — это новое начало круга. " +
-                            "Провяжите остальные пяточные, подберите по ${stitchesWord(p.pickup)} вдоль края стенки, провяжите подъём, " +
-                            "подберите столько же по другому краю и провяжите ${p.middle / 2} петель до маркера. " +
-                            (if (p.gussetDecrease == 0) "Убавки не нужны: петель уже ${p.stitches}. "
+                        "${rowRange(d + 1, d + p.gussetRounds)}: провяжите ${stitchesWord(p.middle / 2)} пятки, переставьте маркер — это новое начало круга " +
+                            "(теперь он на середине пятки). Провяжите остальные пяточные, подберите по ${stitchesWord(p.pickup)} вдоль края стенки, провяжите подъём, " +
+                            "подберите столько же по другому краю и провяжите ${stitchesWord(p.middle / 2)} до маркера. " +
+                            (if (p.gussetDecrease == 0) "Убавки не нужны: уже ${stitchesWord(p.stitches)}. "
                             else "Теперь петель на ${p.gussetDecrease} больше. Через круг делайте убавки с двух сторон подъёма: " +
                                 "до последних 3 петель перед подъёмом, 2 вместе лицевой, 1 лицевая; подъём лицевыми; 1 лицевая, ssk, " +
-                                "лицевыми до маркера. Всего ${p.gussetDecrease / 2} кругов с убавками, в конце снова ${p.stitches} петель. ") +
+                                "лицевыми до маркера. Всего ${p.gussetDecrease / 2} ${plural(p.gussetDecrease / 2, "круг", "круга", "кругов")} с убавками, в конце снова ${stitchesWord(p.stitches)}. ") +
                             "Кроме убавок, все петли лицевые.",
                         listOf("sock_gusset", "pick_up", "k2tog", "ssk"),
                     )
@@ -430,8 +443,8 @@ object Socks : Pattern {
                 add(
                     Step(
                         "Пятка «бумеранг»",
-                        "Вяжите только подошвой (${stitchesWord(f)}), подъём отложите. Ряды $a–$b (${rowsWord(2 * p.side)}) — укороченные. " +
-                            "Сначала в каждом ряду вяжите на одну петлю меньше, пока в работе не останется ${p.middle} петель. " +
+                        "Вяжите только подошвой (${stitchesWord(f)}), подъём отложите. ${rowRange(a, b)} (${rowsWord(2 * p.side)}) — укороченные. " +
+                            "Сначала в каждом ряду вяжите на одну петлю меньше, пока в работе не останется ${stitchesWord(p.middle)}. " +
                             "Потом в каждом ряду на одну петлю больше, пока не провяжете всю подошву. " +
                             "Перед поворотом следующую петлю оборачивают нитью, а на обратном пути обёртку провязывают вместе с петлёй. " +
                             "Число петель в каждом ряду — в таблице. Дальше вяжите по кругу.",
@@ -442,7 +455,7 @@ object Socks : Pattern {
             if (p.footPlain > 0) add(
                 Step(
                     "Стопа",
-                    "Ряды ${p.footStart}–${p.toeStart - 1}: все петли лицевыми, всего ${rowsWord(p.footPlain)} — до начала мыска " +
+                    "${rowRange(p.footStart, p.toeStart - 1)}: все петли лицевыми, всего ${rowsWord(p.footPlain)} — до начала мыска " +
                         "(мысок займёт около ${fmtCm(p.gauge.cmOfRows(p.toe.rows))} см). Примеряйте: мысок должен начинаться " +
                         "там, где начинаются пальцы.",
                     listOf("stockinette"),
@@ -451,8 +464,8 @@ object Socks : Pattern {
             add(
                 Step(
                     "Мысок",
-                    "Ряды ${p.toeStart}–${p.totalRows} (${rowsWord(p.toe.rows)}) — по таблице. Поставьте маркеры по бокам стопы: " +
-                        "подошва и подъём — по ${f} петель. В круге с убавками до каждого бокового маркера оставьте 3 петли: " +
+                    "${rowRange(p.toeStart, p.totalRows)} (${rowsWord(p.toe.rows)}) — по таблице. Расставьте маркеры по бокам стопы: " +
+                        "подошва и подъём — по ${stitchesWord(f)}. В круге с убавками до каждого бокового маркера оставьте 3 петли: " +
                         "2 вместе лицевой, 1 лицевая; после маркера: 1 лицевая, ssk. Это 4 убавки за круг. " +
                         "Первые ${p.toe.spaced} убавок делайте через круг, остальные — в каждом круге.",
                     listOf("tip_ribbon", "k2tog", "ssk", "marker"),
@@ -495,7 +508,8 @@ internal val SOCK_TERMS: List<Term> = listOf(
     ),
     Term(
         "slip_stitch", "Снятая петля",
-        "Петлю переносят с левой спицы на правую, не провязывая. Нить остаётся за работой или перед ней."
+        "Петлю переносят с левой спицы на правую, не провязывая. На лицевых рядах нить при этом остаётся за работой, " +
+            "на изнаночных — перед работой."
     ),
     Term(
         "wrap_turn", "Обёртка и поворот",

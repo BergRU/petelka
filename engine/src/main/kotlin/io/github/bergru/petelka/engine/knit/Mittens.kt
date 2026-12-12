@@ -23,6 +23,7 @@ import io.github.bergru.petelka.engine.Term
 import io.github.bergru.petelka.engine.Values
 import io.github.bergru.petelka.engine.fmtCm
 import io.github.bergru.petelka.engine.invalid
+import io.github.bergru.petelka.engine.plural
 import io.github.bergru.petelka.engine.rect
 import io.github.bergru.petelka.engine.roundToMultiple
 import io.github.bergru.petelka.engine.rowsWord
@@ -171,14 +172,15 @@ object Mittens : Pattern {
         if (s < MIN_STITCHES) {
             return invalid(
                 PALM,
-                "При такой плотности и обхвате выходит всего $s петель: на варежку это мало. " +
+                "При такой плотности и обхвате выходит всего ${stitchesWord(s)}: на варежку это мало. " +
                     "Возьмите более тонкую пряжу или проверьте плотность образца.",
             )
         }
         val cuffRows = maxOf(1, g.rowsFor(input.cuffCm))
         val handRows = g.rowsFor(input.handCm + 1.0) // +1 см запаса над кончиком пальца
         val total = cuffRows + handRows
-        val tip = Tips.plan(s, 8, 4, g.rowsFor(g.cmOfStitches(s) * 0.22))
+        // Высота верха ≈ 0,22 окружности, но не выше 4,5 см: у больших размеров верх не должен «съедать» ладонь.
+        val tip = Tips.plan(s, 8, 4, g.rowsFor(minOf(g.cmOfStitches(s) * 0.22, 4.5)))
         val tipStart = total - tip.rows + 1
 
         // Большой палец: окружность ≈ 0,36 обхвата ладони, чётное число петель, не меньше 8.
@@ -189,8 +191,9 @@ object Mittens : Pattern {
         val gt = maxOf(2, g.rowsFor(0.28 * input.handCm))
         val gussetStart = cuffRows + pre + 1
         val gusset = input.method == ThumbMethod.GUSSET
-        val every = if (gusset) (gt.toDouble() / k).roundToInt().coerceIn(2, 6) else 0
-        val span = if (gusset) k * every else gt
+        val every = if (gusset) (gt.toDouble() / k).roundToInt().coerceAtLeast(1) else 0
+        // Клин: прибавки до верха отверстия. Прорезь: нитка проходит примерно посередине высоты будущего отверстия.
+        val span = if (gusset) k * every else gt / 2
         val holdRow = gussetStart + span
         if (holdRow >= tipStart) {
             return invalid(
@@ -230,9 +233,9 @@ object Mittens : Pattern {
                         (p.gussetStart..p.holdRow).map { r ->
                             val inc = r < p.holdRow && (r - p.gussetStart) % p.every == 0
                             val text = when {
-                                r == p.holdRow -> "Отложить ${p.gussetStitches} петель на нитку, набрать 1 петлю"
-                                r == p.gussetStart -> "Поставить маркеры вокруг 1 петли, прибавка с двух сторон (+2)"
-                                inc -> "Прибавка с двух сторон клина (+2)"
+                                r == p.holdRow -> "Первые ${stitchesWord(p.gussetStitches)} после маркера — на нитку, набрать 1 петлю"
+                                r == p.gussetStart -> "Сразу после маркера: прибавка, 1 петля, прибавка (+2)"
+                                inc -> "Прибавка до клина и после него (+2)"
                                 else -> "Все петли лицевыми"
                             }
                             val count = if (r == p.holdRow) p.stitches else p.stitchesAfter(r)
@@ -315,7 +318,9 @@ object Mittens : Pattern {
                     "Что получится",
                     "Варежка по окружности ${fmtCm(p.circumferenceCm)} см (на ${fmtCm(i.palmCm - p.circumferenceCm)} см меньше ладони, " +
                         "она растянется), длина с манжетой ${fmtCm(p.gauge.cmOfRows(p.totalRows))} см — ${rowsWord(p.totalRows)}. " +
-                        "Половина петель ($half) — ладонь, половина — тыльная сторона. Начало круга — край тыльной стороны.",
+                        "Маркер начала круга стоит на боковом шве варежки, у края со стороны большого пальца. Первые $half петель после маркера — " +
+                        "ладонь, остальные $half — тыльная сторона. Большой палец делается на боковом шве, в начале круга, " +
+                        "поэтому обе варежки получаются одинаковыми: любая подходит на любую руку.",
                     listOf("gauge"),
                 )
             )
@@ -323,21 +328,21 @@ object Mittens : Pattern {
                 Step(
                     "Набор петель",
                     "Наберите ${stitchesWord(s)}, распределите на чулочные спицы (${splitEvenly(s, 4).joinToString(" + ")}) " +
-                        "и соедините в круг, не перекручивая набор. В начале круга поставьте маркер.",
+                        "и соедините в круг, не перекручивая набор. В начале круга поставьте маркер: это боковой шов варежки.",
                     listOf("cast_on", "dpn", "join_round", "marker"),
                 )
             )
             add(
                 Step(
                     "Манжета",
-                    "Ряды 1–${p.cuffRows}: резинка ${i.rib.title}, всего ${rowsWord(p.cuffRows)} (около ${fmtCm(p.gauge.cmOfRows(p.cuffRows))} см).",
+                    "${rowRange(1, p.cuffRows)}: резинка ${i.rib.title}, всего ${rowsWord(p.cuffRows)} (около ${fmtCm(p.gauge.cmOfRows(p.cuffRows))} см).",
                     listOf(i.rib.term, "knit", "purl"),
                 )
             )
             if (p.gussetStart > p.cuffRows + 1) add(
                 Step(
                     "Ладонь до пальца",
-                    "Ряды ${p.cuffRows + 1}–${p.gussetStart - 1}: все петли лицевыми, ${rowsWord(p.gussetStart - 1 - p.cuffRows)}.",
+                    "${rowRange(p.cuffRows + 1, p.gussetStart - 1)}: все петли лицевыми, ${rowsWord(p.gussetStart - 1 - p.cuffRows)}.",
                     listOf("stockinette"),
                 )
             )
@@ -345,19 +350,20 @@ object Mittens : Pattern {
                 add(
                     Step(
                         "Клин большого пальца",
-                        "Ряды ${p.gussetStart}–${p.holdRow - 1}: на ладонной стороне ставьте маркеры вокруг одной петли — для правой варежки " +
-                            "сразу после первой петли ладони, для левой за одну петлю до конца ладони. Это основа клина. " +
-                            "Через каждые ${p.every} ${if (p.every < 5) "ряда" else "рядов"}, начиная с ряда ${p.gussetStart}, прибавляйте по петле " +
-                            "до маркера и после него (прибавка из протяжки). Всего ${p.increases} прибавок, клин вырастет до " +
-                            "${p.gussetStitches} петель. Остальные ряды — лицевыми. Подробно — в таблице.",
+                        "${rowRange(p.gussetStart, p.holdRow - 1)}: клин всегда начинается сразу после маркера начала круга, на боковом шве. " +
+                            "В круге с прибавкой: прибавка из протяжки, все петли клина лицевыми, ещё одна прибавка; остальные петли круга — лицевыми. " +
+                            "В первом круге клин — 1 петля (прибавка, 1 петля, прибавка). Прибавляйте " +
+                            (if (p.every == 1) "в каждом ряду" else "в каждом ${p.every}-м ряду") +
+                            ", начиная с ряда ${p.gussetStart}: всего ${p.increases} ${plural(p.increases, "прибавка", "прибавки", "прибавок")}, " +
+                            "клин вырастет до ${stitchesWord(p.gussetStitches)}. Остальные ряды — лицевыми. Подробно — в таблице.",
                         listOf("thumb_gusset", "m1", "marker"),
                     )
                 )
                 add(
                     Step(
                         "Откладываем палец",
-                        "Ряд $gt: провяжите до клина, ${stitchesWord(p.gussetStitches)} клина снимите на нитку или булавку, " +
-                            "над ними наберите 1 новую петлю и вяжите дальше. Снова ровно $s петель.",
+                        "Ряд $gt: первые ${stitchesWord(p.gussetStitches)} после маркера (весь клин) снимите на нитку или булавку, " +
+                            "над ними наберите 1 новую петлю и вяжите дальше. Снова ровно ${stitchesWord(s)}.",
                         listOf("holder", "cast_on"),
                     )
                 )
@@ -365,10 +371,9 @@ object Mittens : Pattern {
                 add(
                     Step(
                         "Прорезь на нитке",
-                        "Ряд ${p.holdRow}: провяжите ${stitchesWord(p.wasteStitches)} ладонной стороны контрастной ниткой — для правой " +
-                            "варежки сразу после первой петли ладони, для левой за одну петлю до конца ладони. Потом верните эти петли " +
-                            "на левую спицу и провяжите их ещё раз основной пряжей. Нитка останется в работе как закладка, петли не " +
-                            "прибавляются и не убавляются.",
+                        "Ряд ${p.holdRow}: сразу после маркера провяжите 1 петлю основной пряжей, потом ${stitchesWord(p.wasteStitches)} — контрастной ниткой " +
+                            "(это середина высоты будущего отверстия). Верните эти петли на левую спицу и провяжите их ещё раз основной пряжей. " +
+                            "Нитка останется в работе как закладка, петли не прибавляются и не убавляются.",
                         listOf("waste_yarn", "marker"),
                     )
                 )
@@ -377,7 +382,7 @@ object Mittens : Pattern {
             if (palmEnd > p.holdRow) add(
                 Step(
                     "Ладонь до верха",
-                    "Ряды ${p.holdRow + 1}–$palmEnd: все петли лицевыми, ${rowsWord(palmEnd - p.holdRow)}. Верх варежки начинается примерно на " +
+                    "${rowRange(p.holdRow + 1, palmEnd)}: все петли лицевыми, ${rowsWord(palmEnd - p.holdRow)}. Верх варежки начинается примерно на " +
                         "уровне кончика мизинца: примерьте и при необходимости вяжите ещё пару рядов.",
                     listOf("stockinette"),
                 )
@@ -385,8 +390,8 @@ object Mittens : Pattern {
             add(
                 Step(
                     "Верх варежки",
-                    "Ряды ${p.tipStart}–${p.totalRows} (${rowsWord(p.tip.rows)}) — по таблице. Поставьте маркеры по бокам варежки: " +
-                        "ладонь и тыл — по $half петель. В круге с убавками до каждого бокового маркера оставьте 3 петли: " +
+                    "${rowRange(p.tipStart, p.totalRows)} (${rowsWord(p.tip.rows)}) — по таблице. Расставьте маркеры по бокам варежки: " +
+                        "ладонь и тыл — по ${stitchesWord(half)}. В круге с убавками до каждого бокового маркера оставьте 3 петли: " +
                         "2 вместе лицевой, 1 лицевая; после маркера: 1 лицевая, ssk. Это 4 убавки за круг. " +
                         "Первые ${p.tip.spaced} убавок делайте через круг, остальные — в каждом круге.",
                     listOf("tip_ribbon", "k2tog", "ssk"),
@@ -395,7 +400,7 @@ object Mittens : Pattern {
             add(
                 Step(
                     "Закрытие верха",
-                    "Останется ${stitchesWord(p.tip.finalStitches)}. Разделите их на две спицы (по ${p.tip.finalStitches / 2}) " +
+                    "Останется ${stitchesWord(p.tip.finalStitches)}. Разделите их на две спицы (по ${stitchesWord(p.tip.finalStitches / 2)}) " +
                         "и соедините трикотажным швом или стяните нитью.",
                     listOf("kitchener", "gather"),
                 )
@@ -404,8 +409,8 @@ object Mittens : Pattern {
                 "Верните ${stitchesWord(p.gussetStitches)} с нитки на спицы и подберите ещё 3 петли по краю отверстия " +
                     "(по одной в углах и одну над набранной петлёй): всего ${p.thumbStitches}."
             } else {
-                "Выньте контрастную нитку: освободятся петли с двух сторон. Наденьте на спицы ${p.wasteStitches} петель с одной стороны, " +
-                    "${p.wasteStitches + 1} с другой и добавьте 1 петлю из угла: всего ${p.thumbStitches}."
+                "Выньте контрастную нитку: освободятся петли с двух сторон. Наденьте на спицы ${stitchesWord(p.wasteStitches)} с одной стороны, " +
+                    "${stitchesWord(p.wasteStitches + 1)} с другой и добавьте 1 петлю из угла: всего ${p.thumbStitches}."
             }
             add(
                 Step(
@@ -414,10 +419,10 @@ object Mittens : Pattern {
                     listOf("pick_up", "holder", "dpn"),
                 )
             )
-            add(
+            if (p.thumbPlain >= 2) add(
                 Step(
                     "Большой палец: длина",
-                    "Круги 2–${p.thumbPlain}: все петли лицевыми (${rowsWord(p.thumbPlain)} вместе с первым). " +
+                    "${rowRange(2, p.thumbPlain, "Круг", "Круги")}: все петли лицевыми (вместе с первым кругом палец — ${rowsWord(p.thumbPlain)}). " +
                         "Палец без верха вырастет до ${fmtCm(p.gauge.cmOfRows(p.thumbPlain))} см.",
                     listOf("stockinette"),
                 )
@@ -425,7 +430,7 @@ object Mittens : Pattern {
             add(
                 Step(
                     "Большой палец: верх",
-                    "Круги ${p.thumbPlain + 1}–${p.thumbRows} (${rowsWord(p.thumbTip.rows)}) — по таблице. Разделите петли на 4 части " +
+                    "${rowRange(p.thumbPlain + 1, p.thumbRows, "Круг", "Круги")} (${rowsWord(p.thumbTip.rows)}) — по таблице. Разделите петли на 4 части " +
                         "по возможности поровну (${splitEvenly(p.thumbStitches, 4).joinToString(" + ")}) и в круге с убавками провяжите " +
                         "по две последние петли каждой части вместе (k2tog). Останется ${stitchesWord(p.thumbTip.finalStitches)}: " +
                         "протяните через них нить и затяните.",

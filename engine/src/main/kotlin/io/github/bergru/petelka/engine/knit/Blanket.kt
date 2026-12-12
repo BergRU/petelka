@@ -33,6 +33,9 @@ data class BlanketPlan(
     /** Полосами: сколько петель набрать по краю при подборе каймы, и сколько будет на спицах в конце. */
     val pickUp: Int,
     val borderFinal: Int,
+    /** Полосами: петель по ширине (нижняя и верхняя стороны) и по длине (каждая боковая) при наборе каймы. */
+    val pickWidth: Int = 0,
+    val pickSide: Int = 0,
 )
 
 /** Плед целиком поворотными рядами на длинных круговых спицах или отдельными полосами с последующей каймой. */
@@ -64,10 +67,10 @@ object Blanket : Pattern {
             terms = listOf("seam", "pick_up"),
         ),
         NumberInput(
-            STRIPS, "Как вяжем", "Число полос (если полосами)", "шт.", 2.0..20.0,
-            missing = "Сколько полос вяжем? Если вяжете целиком, оставьте любое число, например 4.",
+            STRIPS, "Как вяжем", "Число полос", "шт.", 2.0..20.0,
+            missing = "Сколько полос вяжем? Например, 4.",
             outOfRange = "Полос бывает от 2 до 20.",
-            integer = true,
+            integer = true, showIf = ShowIf(MODE, "STRIPS"),
         ),
         NumberInput(
             WIDTH, "Размер", "Ширина пледа", "см", 30.0..300.0,
@@ -121,7 +124,8 @@ object Blanket : Pattern {
     override fun compute(v: Values): Calc<PatternResult> {
         val input = BlanketInput(
             v.gauge(), Mode.valueOf(v.choice(MODE)), v.num(WIDTH), v.num(LENGTH), v.num(BORDER),
-            v.int(REPEAT), v.int(EXTRA), v.int(STRIPS),
+            v.int(REPEAT), v.int(EXTRA),
+            if (v.choice(MODE) == Mode.STRIPS.name) v.int(STRIPS) else 0,
         )
         return when (val p = plan(input)) {
             is Calc.Ok -> Calc.Ok(result(p.value))
@@ -154,8 +158,9 @@ object Blanket : Pattern {
         val innerL = input.lengthCm - 2 * input.borderCm
         if (innerW <= 0) return invalid(BORDER, "Кайма с двух сторон шире самого пледа. Уменьшите кайму.")
         if (innerL <= 0) return invalid(BORDER, "Кайма с двух сторон длиннее самого пледа. Уменьшите кайму.")
-        // Шов «матрац» забирает по одной петле на каждый шов и по одной на двух внешних краях: N + 1 петель.
-        val perStrip = (innerW * g.stitchesPerCm + n + 1) / n - 2 - input.extra
+        // Шов «матрац» уходит в припуск: по одной петле на каждый из N−1 швов (половина от каждой из двух
+        // соседних полос) и по половине петли на двух внешних краях, которые уходят в кайму: всего N петель.
+        val perStrip = (innerW * g.stitchesPerCm + n) / n - 2 - input.extra
         if (perStrip < input.repeat / 2.0) {
             return invalid(STRIPS, "Полос слишком много для такой ширины: на полосу не хватает петель. Возьмите меньше полос.")
         }
@@ -163,15 +168,16 @@ object Blanket : Pattern {
         val s = repeats * input.repeat + input.extra + 2
         val rows = g.rowsFor(innerL)
         if (rows < 1) return invalid(LENGTH, "По такой плотности длина выходит меньше одного ряда. Проверьте размер и плотность.")
-        val effective = n * s - (n + 1)
-        val pickLong = (rows * 3.0 / 4).roundToInt()
+        val effective = n * s - n
+        // По длине петель столько, сколько уместилось бы в этой длине по ширине: длина в см × петель в см.
+        val pickLong = (rows * g.stitchesPerCm / g.rowsPerCm).roundToInt()
         val pick = 2 * effective + 2 * pickLong
         val finalSt = pick + 4 * edgeRows
         val ba = if (hasBorder) g.cmOfRows(edgeRows) else 0.0
         return Calc.Ok(
             BlanketPlan(
                 input, s, repeats, 0, edgeRows, rows, rows, g.cmOfStitches(effective) + 2 * ba,
-                g.cmOfRows(rows) + 2 * ba, pick, finalSt,
+                g.cmOfRows(rows) + 2 * ba, pick, finalSt, effective, pickLong,
             )
         )
     }
@@ -185,18 +191,19 @@ object Blanket : Pattern {
                 add("В ряду ${p.stitches} петель: полотно тяжёлое и неудобное. Попробуйте способ «Полосами»: полоса вяжется на обычных спицах, а потом их сшивают.")
             }
             if (whole) add("Леска круговых спиц должна быть не короче 80 см; при ширине более 100 см берите 120–150 см.")
-            if (!whole) add("Сшивание отнимает по одной петле на каждый шов, это уже учтено в размере.")
+            if (!whole) add("Шов «матрац» уходит в припуск (около одной петли на шов), это уже учтено в размере.")
             if (kotlin.math.abs(p.widthCm - i.widthCm) > i.widthCm * 0.05) {
                 add("Из-за раппорта ширина вышла ${fmtCm(p.widthCm)} см вместо ${fmtCm(i.widthCm)} см.")
             }
         }
         val area = p.widthCm * p.lengthCm
         return PatternResult(
-            headline = if (whole) "Наберите ${stitchesWord(p.stitches)}" else "Наберите ${stitchesWord(p.stitches)} на каждую из ${i.strips} полос",
+            headline = if (whole) "Наберите ${stitchesWord(p.stitches)}" else "Наберите ${stitchesWord(p.stitches)} на каждую из ${i.strips} ${plural(i.strips, "полосы", "полос", "полос")}",
             summary = if (whole) {
-                "и провяжите ${rowsWord(p.totalRows)}: кайма ${p.edgeRows} + узор ${p.bodyRows} + кайма ${p.edgeRows}."
+                "и провяжите ${rowsWord(p.totalRows)}: ${layoutSummary(p.edgeRows, p.bodyRows)}."
             } else {
-                "по ${rowsWord(p.totalRows)} на полосу, потом сшейте и свяжите кайму вокруг: ${p.edgeRows} кругов."
+                "по ${rowsWord(p.totalRows)} на полосу, потом сшейте" +
+                    (if (p.edgeRows > 0) " и свяжите кайму вокруг: ${roundsWord(p.edgeRows)}." else ".")
             },
             steps = describe(p),
             schematics = listOf(schematic(p)),
@@ -234,6 +241,19 @@ object Blanket : Pattern {
         )
     }
 
+    private fun layoutParts(p: BlanketPlan, patternLine: String): List<String> = listOfNotNull(
+        if (p.borderStitches > 0) "${p.borderStitches} ${plural(p.borderStitches, "платочная петля", "платочные петли", "платочных петель")} с каждой стороны" else null,
+        patternLine,
+        if (p.input.extra > 0) "${p.input.extra} ${plural(p.input.extra, "добавочная петля", "добавочные петли", "добавочных петель")} для симметрии" else null,
+    )
+
+    private fun rowParts(p: BlanketPlan, patternLine: String): List<String> = listOfNotNull(
+        if (p.borderStitches > 0) "${stitchesWord(p.borderStitches)} лицевыми (кайма)" else null,
+        "узор: $patternLine",
+        if (p.input.extra > 0) "${stitchesWord(p.input.extra)} для симметрии" else null,
+        if (p.borderStitches > 0) "снова ${stitchesWord(p.borderStitches)} лицевыми (кайма)" else null,
+    )
+
     private fun describe(p: BlanketPlan): List<Step> {
         val i = p.input
         val g = i.gauge
@@ -253,8 +273,7 @@ object Blanket : Pattern {
                     Step(
                         "Набор петель",
                         "Наберите ${stitchesWord(p.stitches)} на длинные круговые спицы и вяжите туда и обратно: " +
-                            "${p.borderStitches} платочных петель с каждой стороны, $patternLine и ${stitchesWord(i.extra)} " +
-                            "для симметрии.",
+                            "${joinParts(layoutParts(p, patternLine))}.",
                         listOf("cast_on", "circular", "flat", "garter"),
                     )
                 )
@@ -268,9 +287,11 @@ object Blanket : Pattern {
                 add(
                     Step(
                         "Основная часть",
-                        "Ряды ${e + 1}–${e + p.bodyRows} (${rowsWord(p.bodyRows)}): в каждом ряду ${stitchesWord(p.borderStitches)} " +
-                            "лицевыми, потом $patternLine, ${stitchesWord(i.extra)} для симметрии и снова " +
-                            "${stitchesWord(p.borderStitches)} лицевыми. Боковая кайма получится сама.",
+                        "Ряды ${e + 1}–${e + p.bodyRows} (${rowsWord(p.bodyRows)}): в каждом ряду " +
+                            "${joinParts(rowParts(p, patternLine))}." +
+                            (if (p.borderStitches > 0) " Боковая кайма получится сама." else "") +
+                            " Если узор — лицевая гладь, то на лицевых рядах узорные петли лицевые, а на изнаночных рядах " +
+                            "(чётных) — изнаночные; платочные петли каймы всегда лицевые.",
                         listOf("scarf_repeat", "garter", "flat"),
                     )
                 )
@@ -286,10 +307,12 @@ object Blanket : Pattern {
                 add(
                     Step(
                         "Полосы",
-                        "Свяжите ${i.strips} одинаковых полос. Каждая: наберите ${stitchesWord(p.stitches)} " +
-                            "(по одной шовной петле по краям и $patternLine, ещё ${stitchesWord(i.extra)} для симметрии). " +
-                            "Ряды 1–${p.totalRows}: первую петлю каждого ряда снимайте не провязывая, последнюю провязывайте лицевой, " +
-                            "остальные петли — по узору. Закройте петли.",
+                        "Свяжите ${i.strips} ${plural(i.strips, "одинаковую полосу", "одинаковые полосы", "одинаковых полос")}. " +
+                            "Каждая: наберите ${stitchesWord(p.stitches)} " +
+                            "(${joinParts(listOfNotNull("по одной шовной петле по краям", patternLine, if (i.extra > 0) "${stitchesWord(i.extra)} для симметрии" else null))}). " +
+                            "Ряды 1–${p.totalRows}: первую петлю каждого ряда снимайте на правую спицу как изнаночную, " +
+                            "нить перед работой, последнюю провязывайте лицевой; остальные петли — по узору " +
+                            "(для лицевой глади: на лицевых рядах лицевые, на изнаночных — изнаночные). Закройте петли.",
                         listOf("cast_on", "scarf_repeat", "bind_off"),
                     )
                 )
@@ -304,11 +327,15 @@ object Blanket : Pattern {
                     add(
                         Step(
                             "Кайма вокруг",
-                            "Круговыми спицами наберите по краю пледа ${stitchesWord(p.pickUp)}: по ширине по одной петле на столбик, " +
-                                "по длине примерно 3 петли на каждые 4 ряда. Вяжите по кругу платочной вязкой: " +
-                                "круги 1–$e (нечётные — лицевыми, чётные — изнаночными). В нечётных кругах у каждого угла " +
-                                "делайте по накиду с каждой стороны угловой петли — углы будут ровными. К концу на спицах " +
-                                "будет ${p.borderFinal} ${plural(p.borderFinal, "петля", "петли", "петель")}. Закройте петли.",
+                            "Круговыми спицами наберите по краю пледа примерно ${stitchesWord(p.pickUp)}: " +
+                                "по нижней стороне около ${p.pickWidth}, по боковой около ${p.pickSide}, по верхней около ${p.pickWidth}, " +
+                                "по второй боковой около ${p.pickSide}. Точное число не важно: набирайте равномерно " +
+                                "и сверяйтесь с длиной стороны. Последнюю набранную петлю каждой стороны " +
+                                "отметьте маркером: это угловая петля, всего 4 маркера. Вяжите по кругу платочной вязкой, " +
+                                "круги 1–$e: нечётные круги лицевыми, чётные изнаночными. В каждом нечётном круге делайте накид " +
+                                "по обе стороны от угловой петли (перед ней и после неё); в чётном круге накид вяжите " +
+                                "изнаночной. Углы получатся с аккуратными дырочками. К концу на спицах будет примерно " +
+                                "${p.borderFinal} ${plural(p.borderFinal, "петля", "петли", "петель")}. Закройте петли.",
                             listOf("pick_up", "garter", "yo", "bind_off"),
                         )
                     )

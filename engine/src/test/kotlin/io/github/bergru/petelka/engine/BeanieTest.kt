@@ -151,4 +151,33 @@ class BeanieTest {
         val bad = Beanie.calculate(Beanie.example + (Beanie.BAND to "50"))
         assertTrue(bad is Calc.Invalid && Beanie.BAND in bad.errors)
     }
+
+    @Test
+    fun `высота резинки в пресетах своя, а не высота отворота`() {
+        val bands = Beanie.presets.map { it.values.getValue(Beanie.BAND).replace(',', '.').toDouble() }
+        assertEquals(2.0, bands.first())
+        assertEquals(5.0, bands.last())
+        assertTrue(bands.zipWithNext().all { (a, b) -> b >= a })
+        assertTrue(bands.all { it in 2.0..5.0 })
+    }
+
+    @Test
+    fun `ошибка глубины у звёздочки не советует клинья, клинья скрыты`() {
+        val star = Beanie.calculate(Beanie.example + (Beanie.TOP to "STAR") + (Beanie.DEPTH to "8") + (Beanie.BAND to "7"))
+        val msg = (star as Calc.Invalid).errors.getValue(Beanie.DEPTH)
+        assertTrue("клин" !in msg, msg)
+        val wedgeMsg = (Beanie.calculate(Beanie.example + (Beanie.DEPTH to "8") + (Beanie.BAND to "7")) as Calc.Invalid).errors.getValue(Beanie.DEPTH)
+        assertTrue("клин" in wedgeMsg)
+        val w = Beanie.inputs.first { it.id == Beanie.WEDGES }
+        assertTrue(!w.isVisible(Beanie.example + (Beanie.TOP to "STAR"), Beanie.inputs))
+        assertTrue(w.isVisible(Beanie.example, Beanie.inputs))
+    }
+
+    @Test
+    fun `двойная шапка - совет по временному набору и пошаговое закрытие`() {
+        val r = (Beanie.calculate(Beanie.example + (Beanie.STYLE to "DOUBLE")) as Calc.Ok).value
+        assertTrue(r.steps.first { it.title == "Набор петель" }.text.contains("временным способом"))
+        val close = r.steps.first { it.title == "Закрыть подкладку" }.text
+        assertTrue("1." in close && "4." in close)
+    }
 }

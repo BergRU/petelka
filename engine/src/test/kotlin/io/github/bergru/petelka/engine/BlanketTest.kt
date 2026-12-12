@@ -52,13 +52,16 @@ class BlanketTest {
     @Test
     fun `полосы - петли на полосу, сшивание и кайма`() {
         val p = ok(whole.copy(mode = Blanket.Mode.STRIPS))
-        // внутри каймы 92×132 см; на полосу (184 + 5) / 4 − 2 − 1 = 44,25 → 5,5 → 6 раппортов; 6×8 + 1 + 2 = 51
+        // внутри каймы 92×132 см; на полосу (184 + 4) / 4 − 2 − 1 = 44 → 5,5 → 6 раппортов; 6×8 + 1 + 2 = 51
         assertEquals(6, p.repeats)
         assertEquals(51, p.stitches)
         assertEquals(370, p.totalRows)   // 132 см × 2,8 = 369,6
-        // сшитая ширина 4×51 − 5 = 199 петель; кайма: 2×199 + 2×278 (3 петли на 4 ряда) = 954
-        assertEquals(954, p.pickUp)
-        assertEquals(954 + 4 * 12, p.borderFinal)   // 4 угла × 2 накида в каждом из 6 лицевых кругов
+        // сшитая ширина 4×51 − 4 = 200 петель (шов съедает по петле на шов: N петель на N полос с краями)
+        // по длине: 370 рядов × 2 п/см ÷ 2,8 р/см = 264 петли на сторону; кайма: 2×200 + 2×264 = 928
+        assertEquals(200, p.pickWidth)
+        assertEquals(264, p.pickSide)
+        assertEquals(928, p.pickUp)
+        assertEquals(928 + 4 * 12, p.borderFinal)   // 4 угла × 2 накида в каждом из 6 лицевых кругов
         assertSteps(p)
     }
 
@@ -97,9 +100,25 @@ class BlanketTest {
                 (Blanket.BORDER to "0") + (Blanket.REPEAT to "20")
         )
         assertTrue(s is Calc.Invalid && Blanket.STRIPS in s.errors)
-        val n = Blanket.calculate(Blanket.example + (Blanket.STRIPS to "1"))
+        val n = Blanket.calculate(Blanket.example + (Blanket.STRIPS to "1") + (Blanket.MODE to "STRIPS"))
         assertTrue(n is Calc.Invalid && Blanket.STRIPS in n.errors)
         val e = Blanket.calculate(Blanket.example - Blanket.WIDTH)
         assertTrue(e is Calc.Invalid && Blanket.WIDTH in e.errors)
+    }
+
+    @Test
+    fun `число полос видно только в режиме полосами и тексты без нулей`() {
+        val strips = Blanket.inputs.first { it.id == Blanket.STRIPS }
+        assertTrue(!strips.isVisible(Blanket.example, Blanket.inputs))
+        assertTrue(strips.isVisible(Blanket.example + (Blanket.MODE to "STRIPS"), Blanket.inputs))
+        val whole = Blanket.calculate((Blanket.example - Blanket.STRIPS) + (Blanket.BORDER to "0") + (Blanket.EXTRA to "0"))
+        val r = (whole as Calc.Ok).value
+        assertTrue(r.summary.contains("только узор"), r.summary)
+        val text = r.steps.joinToString(" ") { it.text }
+        assertTrue(!Regex("(^|\\s)0 (петел|добавоч|платоч|кромоч)").containsMatchIn(text), text)
+        val st = (Blanket.calculate(Blanket.example + (Blanket.MODE to "STRIPS")) as Calc.Ok).value
+        assertTrue(st.steps.any { "4 одинаковые полосы" in it.text })
+        val border = st.steps.first { it.title == "Кайма вокруг" }.text
+        assertTrue("угловая петля" in border && "изнаночной" in border && "дырочками" in border)
     }
 }

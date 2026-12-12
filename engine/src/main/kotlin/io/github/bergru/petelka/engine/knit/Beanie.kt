@@ -111,6 +111,7 @@ object Beanie : Pattern {
             WEDGES, "Макушка", "Клиньев (только для клиньев)", WEDGE_CHOICES.map { Option("$it", "$it") }, "8",
             hint = "Чем больше клиньев, тем круглее и ниже макушка. Для начала хорошо подходит 8.",
             terms = listOf("wedge"),
+            showIf = ShowIf(TOP, "WEDGES"),
         ),
     )
 
@@ -120,11 +121,19 @@ object Beanie : Pattern {
         TOP to Top.WEDGES.name, WEDGES to "8",
     )
 
+    /** Высота резинки бини по низу: малышам ниже, взрослым 4–5 см (обычная практика, не высота отворота). */
+    fun bandFor(headCm: Double): Double = when {
+        headCm < 44 -> 2.0
+        headCm < 50 -> 3.0
+        headCm < 55 -> 4.0
+        else -> 5.0
+    }
+
     override val presetsLabel = "Подставить размер по возрасту"
     override val presets = HEAD_SIZES.map {
         Preset(
             "${it.title} — ${fmtCm(it.headCm)} см",
-            mapOf(HEAD to fmtCm(it.headCm), DEPTH to fmtCm(it.depthCm), BAND to fmtCm(it.cuffCm)),
+            mapOf(HEAD to fmtCm(it.headCm), DEPTH to fmtCm(it.depthCm), BAND to fmtCm(bandFor(it.headCm))),
         )
     }
 
@@ -132,7 +141,8 @@ object Beanie : Pattern {
         val input = BeanieInput(
             v.gauge(), v.num(HEAD), v.num(DEPTH), v.num(BAND),
             Fit.valueOf(v.choice(FIT)), Rib.valueOf(v.choice(RIB)),
-            Style.valueOf(v.choice(STYLE)), Top.valueOf(v.choice(TOP)), v.choice(WEDGES).toInt(),
+            Style.valueOf(v.choice(STYLE)), Top.valueOf(v.choice(TOP)),
+            if (v.choice(TOP) == Top.WEDGES.name) v.choice(WEDGES).toInt() else 8,
         )
         return when (val p = plan(input)) {
             is Calc.Ok -> Calc.Ok(result(p.value))
@@ -183,11 +193,12 @@ object Beanie : Pattern {
         val bodyRows = depthRows - bandRows - crownRows
         if (bodyRows < 0) {
             val needCm = fmtCm(gauge.cmOfRows(bandRows + crownRows))
-            return invalid(
-                DEPTH,
-                "Резинка и макушка вместе займут около $needCm см, а глубина меньше. " +
-                    "Увеличьте глубину, уменьшите резинку или выберите больше клиньев.",
-            )
+            val advice = if (input.top == Top.WEDGES) {
+                "Увеличьте глубину, уменьшите резинку или выберите больше клиньев."
+            } else {
+                "Увеличьте глубину или уменьшите резинку."
+            }
+            return invalid(DEPTH, "Резинка и макушка вместе займут около $needCm см, а глубина меньше. $advice")
         }
         val double = input.style == Style.DOUBLE
         val innerRows = if (double) maxOf(1, depthRows - gauge.rowsFor(INNER_SHORTER_CM)) else 0
@@ -316,24 +327,29 @@ object Beanie : Pattern {
                     listOf("gauge"),
                 )
             )
-            val cast = if (double) {
-                "Наберите ${stitchesWord(p.castOn)}: это верхний край внутреннего слоя. "
+            val doubleAdvice = if (double) {
+                " Это верхний край внутреннего слоя: в конце его нужно будет стянуть нитью. Поэтому наберите петли " +
+                    "временным способом: крючком на отдельной контрастной нитке (набор потом легко распускается, " +
+                    "а петли остаются открытыми)."
             } else {
-                "Наберите ${stitchesWord(p.castOn)}. "
+                ""
             }
             add(
                 if (onDpn) {
+                    val per = splitEvenly(p.castOn, 4).joinToString(" + ")
                     Step(
                         "Набор петель",
-                        cast + "Распределите на 4 чулочные спицы (${splitEvenly(p.castOn, 4).joinToString(" + ")}), " +
-                            "соедините в круг, не перекручивая набор. Место соединения отметьте маркером.",
+                        "Наберите ${stitchesWord(p.castOn)} и распределите на 4 чулочные спицы ($per). " +
+                            "Соедините в круг, не перекручивая набор. Место соединения отметьте маркером — " +
+                            "здесь начинается каждый ряд.$doubleAdvice",
                         listOf("cast_on", "dpn", "join_round", "marker"),
                     )
                 } else {
                     Step(
                         "Набор петель",
-                        cast + "Работайте на круговых спицах 40 см, соедините в круг, не перекручивая набор. " +
-                            "Место соединения отметьте маркером — здесь начинается каждый ряд.",
+                        "Наберите ${stitchesWord(p.castOn)} на круговые спицы длиной 40 см и соедините в круг, " +
+                            "не перекручивая набор. Место соединения отметьте маркером — здесь начинается " +
+                            "каждый ряд.$doubleAdvice",
                         listOf("cast_on", "circular", "join_round", "marker"),
                     )
                 }
@@ -343,7 +359,7 @@ object Beanie : Pattern {
                     Step(
                         "Внутренний слой",
                         "Ряды 1–${p.innerRows}: все петли лицевыми (гладь), всего ${rowsWord(p.innerRows)}. " +
-                            "Слой чуть ниже наружного, чтобы подкладка лежала без складок.",
+                            "Слой на 1 см ниже наружного, чтобы подкладка не тянула шапку.",
                         listOf("stockinette", "knit"),
                     )
                 )
@@ -437,8 +453,10 @@ object Beanie : Pattern {
                 add(
                     Step(
                         "Закрыть подкладку",
-                        "Сложите шапку по линии сгиба: внутренний слой окажется внутри. Верхний край подкладки — это " +
-                            "набор петель: протяните нить по его петлям, затяните и закрепите, как макушку.",
+                        "1. Сложите шапку по линии сгиба: внутренний слой окажется внутри наружного. " +
+                            "2. Распустите временный набор и снимите все открытые петли верхнего края подкладки на спицу или нить. " +
+                            "3. Вденьте нить в иглу, пропустите её через все эти петли по порядку. " +
+                            "4. Затяните, как макушку, и закрепите нить на изнанке.",
                         listOf("gather", "beanie_fold"),
                     )
                 )

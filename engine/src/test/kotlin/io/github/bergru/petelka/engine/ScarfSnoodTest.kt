@@ -81,4 +81,20 @@ class ScarfSnoodTest {
         val empty = ScarfSnood.calculate(ScarfSnood.example - ScarfSnood.LENGTH)
         assertTrue(empty is Calc.Invalid && ScarfSnood.LENGTH in empty.errors)
     }
+
+    @Test
+    fun `снуд - круги, кромка скрыта, нулей в тексте нет`() {
+        val edgeFields = listOf(ScarfSnood.EXTRA, ScarfSnood.BORDER).map { id -> ScarfSnood.inputs.first { it.id == id } }
+        val snoodForm = ScarfSnood.example + (ScarfSnood.KIND to "SNOOD")
+        assertTrue(edgeFields.all { !it.isVisible(snoodForm, ScarfSnood.inputs) })
+        assertTrue(edgeFields.all { it.isVisible(ScarfSnood.example, ScarfSnood.inputs) })
+        val r = (ScarfSnood.calculate(snoodForm - ScarfSnood.EXTRA - ScarfSnood.BORDER) as Calc.Ok).value
+        assertTrue("кругов" in r.summary && "рядов" !in r.summary, r.summary)
+        assertTrue(r.steps.none { Regex("(^|\\s)ряд(а|ов)?([\\s.,:;)]|$)").containsMatchIn(it.text) }, "в снуде только круги")
+        val flat = (ScarfSnood.calculate(ScarfSnood.example + (ScarfSnood.BORDER to "0") + (ScarfSnood.EXTRA to "0") + (ScarfSnood.EDGE to "0")) as Calc.Ok).value
+        assertTrue(flat.summary.contains("только узор"), flat.summary)
+        val body = flat.steps.joinToString(" ") { it.text }
+        assertTrue(!Regex("(^|\\s)0 (петел|добавоч|кромоч)").containsMatchIn(body), body)
+        assertTrue("изнаночные" in body)
+    }
 }

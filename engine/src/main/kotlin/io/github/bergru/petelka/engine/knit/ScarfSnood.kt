@@ -9,6 +9,19 @@ import kotlin.math.roundToInt
 internal fun evenEdgeRows(rows: Int, cm: Double): Int =
     if (cm <= 0.0) 0 else maxOf(2, (rows / 2.0).roundToInt() * 2)
 
+/** «а, б и в»: фраза из непустых частей. */
+internal fun joinParts(parts: List<String>): String = when (parts.size) {
+    0 -> ""
+    1 -> parts[0]
+    else -> parts.dropLast(1).joinToString(", ") + " и " + parts.last()
+}
+
+internal fun roundsWord(n: Int) = "$n ${plural(n, "круг", "круга", "кругов")}"
+
+/** Из чего состоит работа: «кайма 6 + узор 408 + кайма 6» или «только узор 408». */
+internal fun layoutSummary(edge: Int, body: Int): String =
+    if (edge > 0) "кайма $edge + узор $body + кайма $edge" else "только узор $body"
+
 data class ScarfInput(
     val gauge: Gauge,
     val kind: ScarfSnood.Kind,
@@ -85,18 +98,18 @@ object ScarfSnood : Pattern {
             integer = true, terms = listOf("scarf_repeat"),
         ),
         NumberInput(
-            EXTRA, "Узор", "Добавочные петли для симметрии (шарф)", "петель", 0.0..20.0,
+            EXTRA, "Узор", "Добавочные петли для симметрии", "петель", 0.0..20.0,
             missing = "Введите число добавочных петель (0, если не нужны).",
             outOfRange = "Добавочных петель бывает от 0 до 20.",
-            hint = "Несколько петель в конце ряда, чтобы узор слева и справа выглядел одинаково. У снуда не нужны.",
-            integer = true,
+            hint = "Несколько петель в конце ряда, чтобы узор слева и справа выглядел одинаково.",
+            integer = true, showIf = ShowIf(KIND, "SCARF"),
         ),
         NumberInput(
             BORDER, "Края", "Кромка по бокам шарфа", "петель", 0.0..12.0,
             missing = "Введите число кромочных петель с каждой стороны (0, если не нужны).",
             outOfRange = "Кромка бывает от 0 до 12 петель с каждой стороны. Обычно 3.",
-            hint = "Платочные петли вдоль длинных краёв: шарф не заворачивается. У снуда не нужна.",
-            integer = true, terms = listOf("garter"),
+            hint = "Платочные петли вдоль длинных краёв: шарф не заворачивается.",
+            integer = true, terms = listOf("garter"), showIf = ShowIf(KIND, "SCARF"),
         ),
         NumberInput(
             EDGE, "Края", "Платочная кайма по краям", "см", 0.0..10.0,
@@ -124,9 +137,11 @@ object ScarfSnood : Pattern {
     )
 
     override fun compute(v: Values): Calc<PatternResult> {
+        val kind = Kind.valueOf(v.choice(KIND))
         val input = ScarfInput(
-            v.gauge(), Kind.valueOf(v.choice(KIND)), v.num(WIDTH), v.num(LENGTH),
-            v.int(REPEAT), v.int(EXTRA), v.int(BORDER), v.num(EDGE),
+            v.gauge(), kind, v.num(WIDTH), v.num(LENGTH),
+            v.int(REPEAT),
+            if (kind == Kind.SCARF) v.int(EXTRA) else 0, if (kind == Kind.SCARF) v.int(BORDER) else 0, v.num(EDGE),
         )
         return when (val p = plan(input)) {
             is Calc.Ok -> Calc.Ok(result(p.value))
@@ -192,15 +207,14 @@ object ScarfSnood : Pattern {
             }
             if (i.kind == Kind.SNOOD && i.lengthCm > 90) add("Для одного оборота окружность ${fmtCm(i.lengthCm)} см великовата: возможно, вам нужен снуд в два оборота.")
             if (i.kind == Kind.SNOOD2 && i.lengthCm < 100) add("Для двух оборотов окружность обычно от 110 см. Сейчас ${fmtCm(i.lengthCm)} см.")
-            if (p.snood && (i.extra > 0 || i.border > 0)) add("Кромка и добавочные петли нужны только шарфу, для снуда они не учтены.")
         }
         val area = if (p.snood) p.widthCm * g.cmOfRows(p.totalRows) else p.widthCm * p.lengthCm
         return PatternResult(
             headline = "Наберите ${stitchesWord(p.stitches)}",
             summary = if (p.snood) {
-                "и провяжите по кругу ${rowsWord(p.totalRows)}: кайма ${p.edgeRows} + узор ${p.bodyRows} + кайма ${p.edgeRows}."
+                "и провяжите по кругу ${roundsWord(p.totalRows)}: ${layoutSummary(p.edgeRows, p.bodyRows)}."
             } else {
-                "и провяжите ${rowsWord(p.totalRows)}: кайма ${p.edgeRows} + узор ${p.bodyRows} + кайма ${p.edgeRows}."
+                "и провяжите ${rowsWord(p.totalRows)}: ${layoutSummary(p.edgeRows, p.bodyRows)}."
             },
             steps = describe(p),
             schematics = listOf(schematic(p)),
@@ -225,7 +239,7 @@ object ScarfSnood : Pattern {
         }
         val dims = if (p.snood) {
             listOf(
-                Dim("высота ${fmtCm(h)} см · ${p.totalRows} р.", 0.0, h, Axis.HEIGHT),
+                Dim("высота ${fmtCm(h)} см · ${p.totalRows} кр.", 0.0, h, Axis.HEIGHT),
                 Dim("сложенный пополам ${fmtCm(w)} см · ${p.stitches} п. по кругу", 0.0, w, Axis.WIDTH),
             )
         } else {
@@ -242,6 +256,19 @@ object ScarfSnood : Pattern {
         )
     }
 
+    private fun layoutParts(p: ScarfPlan, patternLine: String): List<String> = listOfNotNull(
+        if (p.border > 0) "${p.border} ${plural(p.border, "кромочная петля", "кромочные петли", "кромочных петель")} с каждой стороны" else null,
+        patternLine,
+        if (p.extra > 0) "${p.extra} ${plural(p.extra, "добавочная петля", "добавочные петли", "добавочных петель")} для симметрии" else null,
+    )
+
+    private fun rowParts(p: ScarfPlan, patternLine: String): List<String> = listOfNotNull(
+        if (p.border > 0) "${stitchesWord(p.border)} лицевыми (кромка)" else null,
+        "узор: $patternLine",
+        if (p.extra > 0) "${stitchesWord(p.extra)} для симметрии" else null,
+        if (p.border > 0) "снова ${stitchesWord(p.border)} лицевыми (кромка)" else null,
+    )
+
     private fun describe(p: ScarfPlan): List<Step> {
         val i = p.input
         val e = p.edgeRows
@@ -254,7 +281,7 @@ object ScarfSnood : Pattern {
                     "Что получится",
                     if (p.snood) {
                         "${i.kind.title}: окружность ${fmtCm(p.widthCm)} см, высота ${fmtCm(p.gauge.cmOfRows(p.totalRows))} см. " +
-                            "Всего ${rowsWord(p.totalRows)} по кругу. Набор петель считается рядом 0."
+                            "Всего ${roundsWord(p.totalRows)}. Набор петель считается рядом 0."
                     } else {
                         "Шарф ${fmtCm(p.widthCm)} × ${fmtCm(p.lengthCm)} см. Всего ${rowsWord(p.totalRows)}. " +
                             "Набор петель считается рядом 0."
@@ -275,7 +302,7 @@ object ScarfSnood : Pattern {
                     Step(
                         "Нижняя кайма",
                         "Круги 1–$e: платочная вязка по кругу: круг лицевыми, круг изнаночными, и так по очереди. " +
-                            "Всего ${rowsWord(e)}.",
+                            "Всего ${roundsWord(e)}.",
                         listOf("garter", "knit", "purl"),
                     )
                 )
@@ -283,7 +310,7 @@ object ScarfSnood : Pattern {
                     Step(
                         "Основная часть",
                         "Круги $bodyFrom–$bodyTo: каждый круг вяжите по узору, это $patternLine. " +
-                            "Всего ${rowsWord(p.bodyRows)}.",
+                            "Всего ${roundsWord(p.bodyRows)}.",
                         listOf("scarf_repeat"),
                     )
                 )
@@ -298,8 +325,8 @@ object ScarfSnood : Pattern {
                 add(
                     Step(
                         "Набор петель",
-                        "Наберите ${stitchesWord(p.stitches)}: ${p.border} кромочных с каждой стороны, " +
-                            "$patternLine и ${stitchesWord(p.extra)} для симметрии. Работа туда и обратно.",
+                        "Наберите ${stitchesWord(p.stitches)}: ${joinParts(layoutParts(p, patternLine))}. " +
+                            "Работа туда и обратно.",
                         listOf("cast_on", "flat", "scarf_repeat"),
                     )
                 )
@@ -313,9 +340,11 @@ object ScarfSnood : Pattern {
                 add(
                     Step(
                         "Основная часть",
-                        "Ряды $bodyFrom–$bodyTo (${rowsWord(p.bodyRows)}): в каждом ряду сначала ${stitchesWord(p.border)} " +
-                            "лицевыми, потом $patternLine, затем ${stitchesWord(p.extra)} для симметрии (вяжите их " +
-                            "по началу узора) и снова ${stitchesWord(p.border)} лицевыми. Всего в ряду ${p.stitches}.",
+                        "Ряды $bodyFrom–$bodyTo (${rowsWord(p.bodyRows)}): в каждом ряду " +
+                            "${joinParts(rowParts(p, patternLine))}. Всего в ряду ${p.stitches}." +
+                            (if (p.extra > 0) " Добавочные петли вяжите по началу узора." else "") +
+                            " Если узор — лицевая гладь, то на лицевых рядах узорные петли лицевые, а на изнаночных рядах " +
+                            "(чётных) — изнаночные; кромочные петли всегда лицевые.",
                         listOf("scarf_repeat", "garter", "flat"),
                     )
                 )

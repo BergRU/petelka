@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.bergru.petelka.engine.crochet
 
+import io.github.bergru.petelka.engine.roundsWord
 import io.github.bergru.petelka.engine.Axis
 import io.github.bergru.petelka.engine.Calc
 import io.github.bergru.petelka.engine.ChoiceInput
@@ -127,7 +128,6 @@ data class CrochetHatPlan(
     val totalCm: Double get() = crownCm + bodyCm + edgeCm
 }
 
-private fun roundsWord(n: Int) = "$n ${plural(n, "круг", "круга", "кругов")}"
 
 object CrochetHat : Pattern {
     override val id = "crochet_hat"

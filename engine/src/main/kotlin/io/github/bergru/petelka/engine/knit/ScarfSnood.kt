@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.bergru.petelka.engine.knit
 
+import io.github.bergru.petelka.engine.roundsWord
 import io.github.bergru.petelka.engine.*
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -16,7 +17,6 @@ internal fun joinParts(parts: List<String>): String = when (parts.size) {
     else -> parts.dropLast(1).joinToString(", ") + " и " + parts.last()
 }
 
-internal fun roundsWord(n: Int) = "$n ${plural(n, "круг", "круга", "кругов")}"
 
 /** Из чего состоит работа: «кайма 6 + узор 408 + кайма 6» или «только узор 408». */
 internal fun layoutSummary(edge: Int, body: Int): String =

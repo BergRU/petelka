@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.bergru.petelka.engine.knit
 
+import io.github.bergru.petelka.engine.roundsWord
 import io.github.bergru.petelka.engine.*
 import kotlin.math.roundToInt
 

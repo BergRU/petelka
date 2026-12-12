@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.bergru.petelka.engine.crochet
 
+import io.github.bergru.petelka.engine.roundsWord
 import io.github.bergru.petelka.engine.Axis
 import io.github.bergru.petelka.engine.Calc
 import io.github.bergru.petelka.engine.ChoiceInput
@@ -125,7 +126,6 @@ class RoundBuilder(val side: Int, val segs: Int, val st: String, private val rin
     }
 }
 
-internal fun roundsWord(n: Int) = "$n ${plural(n, "круг", "круга", "кругов")}"
 
 internal fun roundsRange(from: Int, to: Int) = if (from == to) "Круг $from" else "Круги $from–$to"
 

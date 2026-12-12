@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Окно до запуска Compose: фон как у приложения, без панели действий -->
+    <style name="Theme.Petelka" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/cream</item>
+        <item name="android:statusBarColor">@color/cream</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+    <color name="cream">#FFFBF4EC</color>
+    <color name="terracotta">#FFB4532F</color>
+</resources>

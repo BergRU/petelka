@@ -17,6 +17,24 @@ sealed interface InputSpec {
     val label: String
     val hint: String?
     val terms: List<String>
+    /** Показывать поле только при выбранном варианте другого поля. null — всегда. */
+    val showIf: ShowIf?
+}
+
+/**
+ * Условие видимости: поле видно, если в выборе [choiceId] выбран один из [values].
+ * Скрытое поле не проверяется и не показывается; в compute его читать нельзя.
+ */
+data class ShowIf(val choiceId: String, val values: Set<String>) {
+    constructor(choiceId: String, vararg values: String) : this(choiceId, values.toSet())
+}
+
+/** Видно ли поле при этих значениях формы. Пустое значение выбора = его вариант по умолчанию. */
+fun InputSpec.isVisible(raw: Map<String, String>, inputs: List<InputSpec>): Boolean {
+    val cond = showIf ?: return true
+    val choice = inputs.firstOrNull { it.id == cond.choiceId } as? ChoiceInput ?: return true
+    val value = raw[cond.choiceId]?.takeIf { v -> choice.options.any { it.id == v } } ?: choice.default
+    return value in cond.values
 }
 
 /** Числовое поле. Проверка диапазона общая; тексты ошибок — для новичка, с подсказкой, что делать. */
@@ -32,6 +50,7 @@ data class NumberInput(
     override val terms: List<String> = emptyList(),
     /** Целое число (петли, повторы) — дробное значение будет ошибкой. */
     val integer: Boolean = false,
+    override val showIf: ShowIf? = null,
 ) : InputSpec
 
 data class Option(val id: String, val title: String)
@@ -45,6 +64,7 @@ data class ChoiceInput(
     val default: String,
     override val hint: String? = null,
     override val terms: List<String> = emptyList(),
+    override val showIf: ShowIf? = null,
 ) : InputSpec {
     init {
         require(options.any { it.id == default }) { "вариант по умолчанию $default не из списка поля $id" }
@@ -56,7 +76,7 @@ data class Preset(val title: String, val values: Map<String, String>)
 
 /** Проверенные значения формы. Достаются по id поля; непроверенное поле — ошибка программиста. */
 class Values(private val raw: Map<String, String>, private val specs: Map<String, InputSpec>) {
-    fun num(id: String): Double = parseNumber(raw[id].orEmpty()) ?: error("поле $id не заполнено или не проверено")
+    fun num(id: String): Double = parseNumber(raw[id].orEmpty()) ?: error("поле $id не заполнено, скрыто или не проверено")
     fun int(id: String): Int = num(id).roundToInt()
     fun choice(id: String): String {
         val spec = specs[id] as? ChoiceInput ?: error("поле $id — не выбор")
@@ -106,7 +126,7 @@ fun invalid(field: String, message: String): Calc.Invalid = Calc.Invalid(mapOf(f
 
 fun validateInputs(inputs: List<InputSpec>, raw: Map<String, String>): Map<String, String> = buildMap {
     for (spec in inputs) {
-        if (spec !is NumberInput) continue
+        if (spec !is NumberInput || !spec.isVisible(raw, inputs)) continue
         val text = raw[spec.id].orEmpty()
         val value = parseNumber(text)
         when {

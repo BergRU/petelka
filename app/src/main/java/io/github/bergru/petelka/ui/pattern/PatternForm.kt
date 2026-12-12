@@ -34,6 +34,7 @@ import io.github.bergru.petelka.engine.ChoiceInput
 import io.github.bergru.petelka.engine.GENERAL_ERROR
 import io.github.bergru.petelka.engine.NumberInput
 import io.github.bergru.petelka.engine.Pattern
+import io.github.bergru.petelka.engine.isVisible
 import io.github.bergru.petelka.ui.NumberField
 import io.github.bergru.petelka.ui.SectionTitle
 import io.github.bergru.petelka.ui.TermChips
@@ -72,7 +73,7 @@ fun PatternForm(
             }
 
             var section: String? = null
-            pattern.inputs.forEach { spec ->
+            pattern.inputs.filter { it.isVisible(values, pattern.inputs) }.forEach { spec ->
                 if (spec.section != section) {
                     section = spec.section
                     SectionTitle(spec.section)

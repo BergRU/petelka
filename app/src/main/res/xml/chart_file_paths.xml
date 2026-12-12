@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Отдаём другим приложениям только картинки схем из одной папки кэша, а не всё хранилище. -->
+<paths>
+    <cache-path name="chart_images" path="chart-export/" />
+</paths>

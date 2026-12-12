@@ -13,8 +13,9 @@ import kotlin.math.roundToInt
  *
  * Источник: собственная аппроксимация по распространённым российским размерным таблицам обуви.
  * Российский размер шагает на 2/3 см (штихмасс), поэтому длина стопы ≈ размер × 0,667 − поправка:
- * 0,7 см для детских размеров (до 34) и 1,3 см для 35 и больше. Обхват ≈ 0,95 длины у детей
- * и 0,92 длины у взрослых. Всё округлено до 0,5 см. Живая мерка всегда точнее.
+ * 0,7 см до размера 28 и 1,3 см с размера 40, между ними поправка растёт плавно. Обхват ≈ 0,95 длины у детей
+ * и 0,92 длины у взрослых, между 28 и 40 размерами коэффициент тоже плавно меняется. Всё округлено до 0,5 см,
+ * значения растут с размером без повторов. Живая мерка всегда точнее.
  */
 data class FootSize(val shoe: Int, val lengthCm: Double, val girthCm: Double) {
     val title: String get() = "${if (shoe <= 34) "Детский" else "Взрослый"} $shoe — стопа ${fmtCm(lengthCm)} см"
@@ -22,14 +23,22 @@ data class FootSize(val shoe: Int, val lengthCm: Double, val girthCm: Double) {
 
 private fun round05(x: Double) = (x * 2).roundToInt() / 2.0
 
+/** Плавный переход от детских значений (размер 28 и меньше) к взрослым (40 и больше): без скачков между 34 и 35. */
+private fun blend(size: Int, kid: Double, adult: Double): Double =
+    kid + (adult - kid) * ((size - 28) / 12.0).coerceIn(0.0, 1.0)
+
 private fun footSize(shoe: Int): FootSize {
-    val kid = shoe <= 34
-    val length = round05(shoe * 2.0 / 3.0 - if (kid) 0.7 else 1.3)
-    return FootSize(shoe, length, round05(length * if (kid) 0.95 else 0.92))
+    val length = round05(shoe * 2.0 / 3.0 - blend(shoe, 0.7, 1.3))
+    return FootSize(shoe, length, round05(length * blend(shoe, 0.95, 0.92)))
 }
 
 val FOOT_SIZES: List<FootSize> =
     (listOf(16, 18, 20, 22, 24, 26, 28, 30, 32, 34) + (35..46)).map(::footSize)
+        // Округление до 0,5 см может склеить соседние значения обхвата: сдвигаем на шаг, чтобы таблица росла.
+        .fold(emptyList()) { acc, s ->
+            val prev = acc.lastOrNull()
+            acc + if (prev != null && s.girthCm <= prev.girthCm) s.copy(girthCm = prev.girthCm + 0.5) else s
+        }
 
 /**
  * Ориентировочные мерки кисти. [palmCm] — обхват ладони по косточкам у основания пальцев
@@ -97,3 +106,7 @@ object Tips {
             },
         )
 }
+
+/** «Ряд 40» или «Ряды 40–45»; для кругов пальца — [one] = «Круг», [many] = «Круги». */
+internal fun rowRange(from: Int, to: Int, one: String = "Ряд", many: String = "Ряды"): String =
+    if (from == to) "$one $from" else "$many $from–$to"

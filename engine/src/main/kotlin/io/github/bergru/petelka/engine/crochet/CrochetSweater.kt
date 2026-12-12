@@ -35,6 +35,7 @@ import io.github.bergru.petelka.engine.rect
 import io.github.bergru.petelka.engine.roundToMultiple
 import io.github.bergru.petelka.engine.rowsWord
 import io.github.bergru.petelka.engine.stitchesWord
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /**
@@ -49,9 +50,11 @@ enum class SweaterStitch(
     val term: String,
     val scRatio: Double,
     val short: String,
+    /** Номер цепочки от крючка, в которую идёт первый столбик первого ряда. */
+    val startChain: Int,
 ) {
-    DC("Столбик с накидом", 2, 3, "dc", 0.45, "ссн"),
-    HDC("Полустолбик с накидом", 1, 2, "hdc", 0.65, "пссн"),
+    DC("Столбик с накидом", 2, 3, "dc", 0.45, "ссн", 4),
+    HDC("Полустолбик с накидом", 1, 2, "hdc", 0.65, "пссн", 3),
 }
 
 /** Низ изделия и манжеты. */
@@ -103,7 +106,7 @@ data class CrochetSweaterPlan(
     val sleeveChain: Int,
     val cuffHemCm: Double,
     val cuffHemRows: Int,
-    /** Длина детали рукава, см (меньше длины «от плеча» на спуск плеча). */
+    /** Длина детали рукава, см: ровно внутренний шов (подмышка - запястье), спуск плеча уже учтён. */
     val sleevePieceCm: Double,
     val sleeveMainRows: Int,
     val totalSleeveRows: Int,
@@ -150,7 +153,7 @@ object CrochetSweater : Pattern {
     private fun ceilDiv(a: Int, b: Int) = (a + b - 1) / b
 
     /** Каждое плечо у выреза не уже этого. */
-    private const val MIN_SHOULDER_CM = 7.0
+    private const val MIN_SHOULDER_CM = 5.0
 
     const val STITCH = "stitch"
     const val HEM_STYLE = "hem_style"
@@ -195,7 +198,7 @@ object CrochetSweater : Pattern {
             SLEEVE, "Размер", "Длина рукава", "см", 15.0..80.0,
             missing = "Введите длину рукава или выберите размер в списке.",
             outOfRange = "Длина рукава обычно от 15 до 80 см.",
-            hint = "Внутренний шов: от подмышки до запястья. Спущенное плечо учтено в крое: рукав вяжется ровно такой длины.",
+            hint = "Внутренний шов: от подмышки до запястья. Вяжите рукав ровно такой длины: спуск плеча уже учтён.",
             terms = listOf("cs_drop"),
         ),
         SweaterInputs.wrist(),
@@ -210,23 +213,32 @@ object CrochetSweater : Pattern {
 
     override val example = mapOf(
         Inputs.STITCHES to "15", Inputs.ROWS to "8", STITCH to SweaterStitch.DC.name, HEM_STYLE to SweaterHem.RELIEF.name,
-        CHEST to "96", FIT to Ease.STRAIGHT.name, LENGTH to "60", SLEEVE to "44", WRIST to "16", NECK to "20", HEM to "6",
+        CHEST to "96", FIT to Ease.STRAIGHT.name, LENGTH to "60", SLEEVE to "44", WRIST to "16", NECK to "22", HEM to "6",
     )
 
+    /** Глубина выреза переда, см. */
+    private fun neckDropFor(lengthCm: Double) = (lengthCm * NECK_DROP_SHARE).coerceIn(NECK_DROP_MIN_CM, NECK_DROP_MAX_CM)
+
     /**
-     * Размеры — из общей таблицы [BODY_SIZES]. Длина рукава в ней другая (под вшивной рукав), поэтому
-     * для прямого рукава с низом считаем её сами: внутренний шов рукава около 72 % длины свитера.
-     * Это ориентир, поправьте по своей руке. Высота низа: 5 см малышам и 6-7 взрослым.
+     * Наименьший обхват проёма горловины, см: голова должна пройти. Взрослому не меньше 50 см, ребёнку меньше
+     * (по таблице размеров обхват горловины 38 см у малыша ... 50 у подростка; здесь - линейно от груди).
+     */
+    private fun minOpeningCm(chestCm: Double) = (0.38 * chestCm + 18.0).coerceIn(38.0, 50.0)
+
+    /** Наименьшая ширина горловины, см, чтобы обхват проёма (2 × ширина + 2 × глубина выреза) был достаточным. */
+    private fun minNeckWidthCm(chestCm: Double, lengthCm: Double) = (minOpeningCm(chestCm) - 2 * neckDropFor(lengthCm)) / 2
+
+    /**
+     * Размеры - из общей таблицы [BODY_SIZES]: грудь, длина, рукав (внутренний шов), запястье. Ширина
+     * горловины берётся из таблицы, но не меньше нужной, чтобы голова прошла. Низ: 4 см детям, 6 см взрослым.
      */
     override val presetsLabel = "Подставить размер"
     override val presets = BODY_SIZES.map { s ->
-        val base = bodyPresets(setOf(CHEST, LENGTH, NECK, WRIST)).first { it.title == s.title }
+        val base = bodyPresets(setOf(CHEST, LENGTH, SLEEVE, WRIST)).first { it.title == s.title }
+        val neck = maxOf(s.neckWidthCm, ceil(minNeckWidthCm(s.chestCm, s.lengthCm)))
         Preset(
             s.title,
-            base.values + mapOf(
-                SLEEVE to fmtCm((s.lengthCm * 0.72).roundToInt().toDouble()),
-                HEM to if (s.group == BodyGroup.KIDS) "4" else "6",
-            ),
+            base.values + mapOf(NECK to fmtCm(neck), HEM to if (s.group == BodyGroup.KIDS) "4" else "6"),
         )
     }
 
@@ -266,20 +278,29 @@ object CrochetSweater : Pattern {
         val topStitches = roundToMultiple(2 * armholeCm * perCm, 2)
 
         // Вырез переда.
+        val neckDropCm = neckDropFor(i.lengthCm)
+        val opening = 2 * i.neckCm + 2 * neckDropCm
+        if (opening < minOpeningCm(i.chestCm)) {
+            return invalid(
+                NECK,
+                "Проём горловины выйдет ${fmtCm(opening)} см по краю (2 × ${fmtCm(i.neckCm)} + 2 × ${fmtCm(neckDropCm)} см вырез), " +
+                    "а голове нужно не меньше ${fmtCm(minOpeningCm(i.chestCm))} см. " +
+                    "Сделайте ширину горловины не меньше ${fmtCm(ceil(minNeckWidthCm(i.chestCm, i.lengthCm)))} см.",
+            )
+        }
         val neckStitches = roundToMultiple(i.neckCm * perCm, 2)
         val shoulderStitches = (bodyStitches - neckStitches) / 2
         if (shoulderStitches < 1 || g.cmOfStitches(shoulderStitches) < MIN_SHOULDER_CM) {
             return invalid(
                 NECK,
                 "Горловина ${fmtCm(i.neckCm)} см слишком широка для свитера шириной ${fmtCm(g.cmOfStitches(bodyStitches))} см: " +
-                    "на каждое плечо остаётся меньше $MIN_SHOULDER_CM см. Сделайте горловину уже или свитер свободнее.",
+                    "на каждое плечо остаётся меньше ${fmtCm(MIN_SHOULDER_CM)} см. Сделайте горловину уже или свитер свободнее.",
             )
         }
 
         // Ряды тела.
         val hemRows = hemRowsFor(i, i.hemCm)
         val bodyRows = g.rowsFor(i.lengthCm - i.hemCm)
-        val neckDropCm = (i.lengthCm * NECK_DROP_SHARE).coerceIn(NECK_DROP_MIN_CM, NECK_DROP_MAX_CM)
         val neckDropRows = maxOf(2, g.rowsFor(neckDropCm))
         val armholeRows = g.rowsFor(armholeCm)
         if (i.lengthCm - armholeCm < i.hemCm + 8.0) {
@@ -333,8 +354,10 @@ object CrochetSweater : Pattern {
             SleeveIncrease(row, add, width)
         }
 
-        val neckEdgeCm = 2 * g.cmOfStitches(neckStitches) + 2 * neckDropCm
-        val neckEdgeStitches = (neckEdgeCm * perCm).roundToInt()
+        // Обвязка: по ровным краям (спинка и дно выреза) - как плотность по ширине, по вертикальным краям
+        // выреза - 2-3 сбн на ряд (2,5 для ссн, 2 для пссн).
+        val neckEdgeStitches = (2 * g.cmOfStitches(neckStitches) * perCm +
+            2 * neckDropRows * (if (i.stitch == SweaterStitch.DC) 2.5 else 2.0)).roundToInt()
 
         // Площадь полотна, см²: спинка, перед без выреза, два рукава (трапеции + манжета).
         val bodyW = g.cmOfStitches(bodyStitches)
@@ -433,18 +456,21 @@ object CrochetSweater : Pattern {
                 add(Dim("горловина ${fmtCm(p.neckWidthCm)} см", p.shoulderCm, w - p.shoulderCm, Axis.WIDTH))
             } else {
                 add(Dim("до плеча ${fmtCm(l - h)} см · ${p.bodyRows} р.", h, l, Axis.HEIGHT))
+                add(Dim("горловина ${fmtCm(p.neckWidthCm)} см (не сшивается)", p.shoulderCm, w - p.shoulderCm, Axis.WIDTH))
             }
             add(Dim("${fmtCm(w)} см · ${p.bodyStitches} п.", 0.0, w, Axis.WIDTH))
         }
+        // У спинки горловина - не вырез, а участок верхнего края между плечевыми швами: отмечаем светлой полоской.
+        val neckMark = if (front) null else Region(rect(p.shoulderCm, l - 0.5, w - p.shoulderCm, l), tone = 2)
         return Schematic(
             title = if (front) "Перед" else "Спинка",
-            regions = listOf(Region(rect(0.0, 0.0, w, h), tone = 1), Region(main, tone = 0)),
+            regions = listOfNotNull(Region(rect(0.0, 0.0, w, h), tone = 1), Region(main, tone = 0), neckMark),
             dims = dims,
             caption = if (front) {
                 "Вырез — прямоугольный; обвязка потом скруглит углы. Сверху боковых краёв ${fmtCm(p.armholeCm)} см " +
                     "оставляют не сшитыми — это пройма."
             } else {
-                "Прямой прямоугольник. Сверху боковых краёв ${fmtCm(p.armholeCm)} см оставляют не сшитыми — это пройма."
+                "Прямой прямоугольник, горловина отмечена светлой полоской между плечевыми швами. Сверху боковых краёв ${fmtCm(p.armholeCm)} см оставляют не сшитыми — это пройма."
             },
         )
     }
@@ -472,15 +498,44 @@ object CrochetSweater : Pattern {
         )
     }
 
-    private fun hemText(p: CrochetSweaterPlan, rows: Int): String {
+    private fun stitchesGen(n: Int) = plural(n, "петли", "петель", "петель")
+    private fun rowsGen(n: Int) = plural(n, "ряда", "рядов", "рядов")
+
+    /** Начало работы: первый ряд по цепочке. */
+    private fun firstRowText(p: CrochetSweaterPlan): String {
         val st = p.input.stitch
-        return if (p.input.hem == SweaterHem.RELIEF) {
-            "Рельефная резинка: чередуйте выпуклый и вогнутый рельефный столбик (${st.short}) — " +
-                "в рядах 2–$rows каждый столбик вяжется «вокруг ножки» столбика предыдущего ряда. Для резинки " +
-                "возьмите крючок на номер тоньше, чтобы низ плотнее держал форму."
+        return if (p.input.hem == SweaterHem.SC) {
+            "Ряд 1: первый сбн — во 2-ю воздушную петлю от крючка, дальше по сбн в каждую воздушную петлю."
         } else {
-            "Ряды сбн: каждый ряд — столбики без накида под обе стенки петель, ${rowsWord(rows)}. " +
-                "Для низа возьмите крючок на номер тоньше."
+            "Ряд 1: первый ${st.short} — в ${st.startChain}-ю воздушную петлю от крючка (${st.turning} пропущенные " +
+                "петли считаются первым столбиком), дальше по ${st.short} в каждую воздушную петлю."
+        }
+    }
+
+    /** Правило начала и конца ряда со 2-го ряда. */
+    private fun nextRowsText(p: CrochetSweaterPlan, sc: Boolean): String {
+        val st = p.input.stitch
+        return if (sc) {
+            "В начале каждого ряда — 1 воздушная петля подъёма (она не считается петлёй), первый сбн — в первую " +
+                "петлю, последний — в последнюю."
+        } else {
+            "В начале ряда — ${st.turning} воздушные петли подъёма: они заменяют первый столбик, поэтому первую петлю " +
+                "прошлого ряда пропустите. Последний столбик ряда вяжите в верхнюю воздушную петлю подъёма прошлого ряда."
+        }
+    }
+
+    private fun hemText(p: CrochetSweaterPlan, rows: Int): String {
+        return if (p.input.hem == SweaterHem.RELIEF) {
+            val relief = if (rows >= 2) {
+                "Ряд 2: чередуйте выпуклый рельефный столбик (крючок обходит ножку столбика спереди) и вогнутый " +
+                    "(сзади). " + if (rows >= 3) {
+                    "Дальше вяжите выпуклый над выпуклым, вогнутый над вогнутым — рубчики пойдут ровно вверх. "
+                } else ""
+            } else ""
+            "Рельефная резинка, ${rowsWord(rows)}. ${firstRowText(p)} $relief${nextRowsText(p, false)} " +
+                "Для резинки возьмите крючок на номер тоньше."
+        } else {
+            "Ряды сбн, ${rowsWord(rows)}. ${firstRowText(p)} ${nextRowsText(p, true)} Для низа возьмите крючок на номер тоньше."
         }
     }
 
@@ -490,19 +545,26 @@ object CrochetSweater : Pattern {
         val hemTerms = if (i.hem == SweaterHem.RELIEF) listOf("cs_relief", st.term) else listOf("sc")
         val bodyW = fmtCm(p.bodyWidthCm)
         val firstHemLift =
-            if (i.hem == SweaterHem.SC) "1 петля подъёма не считается" else "${st.turning} петли подъёма считаются первым столбиком"
+            if (i.hem == SweaterHem.SC) "1 петля подъёма для сбн" else "${st.turning} петли подъёма считаются первым столбиком"
         val sleeveInc = p.increases.size
         val perEdge = p.increases.first().perEdge
         val gaps = p.increases.map { it.row }.zipWithNext { a, b -> b - a }
-        val incRhythm = if (gaps.isEmpty()) "один раз" else if (gaps.min() == gaps.max()) "каждый ${gaps.min()}-й ряд" else "примерно через ${gaps.min()}–${gaps.max()} ряда"
+        val incRhythm = when {
+            gaps.isEmpty() -> "один раз"
+            gaps.min() == gaps.max() -> "каждый ${gaps.min()}-й ряд"
+            else -> "через ${gaps.min()}–${gaps.max()} ${rowsGen(gaps.max())}"
+        }
         val incHow = if (perEdge == 1) {
-            "в первом и в последнем столбике ряда вяжите по два столбика в одну петлю: ряд станет на 2 петли длиннее."
+            "Слева: после подъёма не пропускайте первую петлю, а вяжите в неё столбик (слева станет на 1 петлю больше). " +
+                "Справа: в последнюю петлю ряда вяжите 2 столбика (справа ещё на 1 петлю больше). Ряд станет на 2 петли длиннее."
         } else {
-            "в каждом из первых $perEdge и последних $perEdge столбиков ряда вяжите по два столбика в одну петлю: " +
-                "ряд станет на ${2 * perEdge} петель длиннее. В последнем ряду прибавок может быть меньше, " +
+            "Слева: после подъёма не пропускайте первую петлю, а вяжите в неё столбик, и ещё по 2 столбика в каждую " +
+                "из следующих ${perEdge - 1} петель. Справа: по 2 столбика в каждую из последних $perEdge петель. " +
+                "Ряд станет на ${2 * perEdge} петель длиннее. В последнем из рядов с прибавками их может быть меньше — " +
                 "это указано в таблице."
         }
         val topRow = p.totalBodyRows
+        val sewRatio = fmtCm(p.topStitches.toDouble() / (2 * p.armholeRows))
 
         return buildList {
             add(
@@ -513,8 +575,9 @@ object CrochetSweater : Pattern {
                         "${fmtCm(i.sleeveCm)} см. Вяжется плоско, поворотными рядами, пока полотно не станет нужной длины. " +
                         "Спинка и перед — прямоугольники по $bodyW см; пройма глубиной ${fmtCm(p.armholeCm)} см " +
                         "(это ${rowsWord(p.armholeRows)}); верх рукава — ${fmtCm(2 * p.armholeCm)} см. Номер ряда считайте так: " +
-                        "цепочка набора — ряд 0, первый ряд по цепочке — ряд 1.",
-                    listOf("gauge", "cs_drop", "flat"),
+                        "цепочка набора — ряд 0, первый ряд по цепочке — ряд 1. В этом описании подъём из " +
+                        "${st.turning} воздушных петель считается первым столбиком ряда (${st.short}).",
+                    listOf("gauge", "cs_drop", "flat", "turning_ch"),
                 )
             )
             add(
@@ -530,7 +593,7 @@ object CrochetSweater : Pattern {
             add(
                 Step(
                     "Спинка: набор и низ",
-                    "Свяжите цепочку из ${p.bodyChain} воздушных петель (${p.bodyStitches} петель ширины плюс подъём: " +
+                    "Свяжите цепочку из ${p.bodyChain} ${chainWord2(p.bodyChain)} (${p.bodyStitches} петель ширины плюс подъём: " +
                         "$firstHemLift). Ряды 1–${p.hemRows}: низ. ${hemText(p, p.hemRows)} В каждом ряду должно быть " +
                         "${stitchesWord(p.bodyStitches)}.",
                     listOf("ch", "turning_ch") + hemTerms,
@@ -540,7 +603,7 @@ object CrochetSweater : Pattern {
                 Step(
                     "Спинка: полотно",
                     "Ряды ${p.hemRows + 1}–$topRow (${rowsWord(p.bodyRows)}): ${st.title.lowercase()} " +
-                        "по ${stitchesWord(p.bodyStitches)} в каждом ряду, в начале ряда — ${st.turning} воздушные петли подъёма. " +
+                        "по ${stitchesWord(p.bodyStitches)} в каждом ряду. ${nextRowsText(p, false)} " +
                         "Ровно, без прибавок и убавок. После ряда $topRow закрепите и обрежьте нить.",
                     listOf(st.term, "turning_ch"),
                 )
@@ -557,31 +620,32 @@ object CrochetSweater : Pattern {
             add(
                 Step(
                     "Перед: вырез и плечи",
-                    "Ряд ${p.splitAfterRow + 1}: свяжите первое плечо — ${stitchesWord(p.shoulderStitches)} " +
-                        "(${fmtCm(p.shoulderCm)} см) — и поверните работу. Следующие петли пока не трогайте. " +
-                        "Первое плечо ведите прямыми рядами до ряда $topRow (${rowsWord(p.neckDropRows)}), закрепите нить. " +
-                        "Второе плечо: пропустите ${stitchesWord(p.neckStitches)} (${fmtCm(p.neckWidthCm)} см) " +
-                        "у середины, присоедините нить и вяжите последние ${stitchesWord(p.shoulderStitches)} " +
-                        "теми же рядами $topRow включительно. Пропущенные петли остаются нетронутыми — они не нужны.",
+                    "Ряд ${p.splitAfterRow + 1}: первое плечо вяжите с того края, где сейчас рабочая нить. Свяжите " +
+                        "${stitchesWord(p.shoulderStitches)} (${fmtCm(p.shoulderCm)} см) вместе с подъёмом и поверните работу — " +
+                        "остальные петли не трогайте. Первое плечо ведите прямыми рядами до ряда $topRow " +
+                        "(${rowsWord(p.neckDropRows)}), закрепите и обрежьте нить. Второе плечо: с лицевой стороны " +
+                        "отсчитайте от первого плеча ${stitchesWord(p.neckStitches)} (${fmtCm(p.neckWidthCm)} см) — они " +
+                        "остаются нетронутыми, — присоедините нить соединительным столбиком в следующую петлю и вяжите " +
+                        "оставшиеся ${stitchesWord(p.shoulderStitches)} теми же рядами, до ряда $topRow включительно.",
                     listOf("slst", "flat"),
                 )
             )
             add(
                 Step(
                     "Рукав: набор и манжета",
-                    "Цепочка ${p.sleeveChain} воздушных петель (${p.cuffStitches} петель — ${fmtCm(p.cuffWidthCm)} см, " +
-                        "запястье с запасом ${fmtCm(i.wristCm)} + 5 см). Ряды 1–${p.cuffHemRows}: манжета высотой " +
+                    "Цепочка ${p.sleeveChain} ${chainWord2(p.sleeveChain)} (${p.cuffStitches} петель — ${fmtCm(p.cuffWidthCm)} см, " +
+                        "запястье ${fmtCm(i.wristCm)} см и 5 см запаса). Ряды 1–${p.cuffHemRows}: манжета высотой " +
                         "${fmtCm(p.cuffHemCm)} см. ${hemText(p, p.cuffHemRows)}",
-                    listOf("ch") + hemTerms,
+                    listOf("ch", "turning_ch") + hemTerms,
                 )
             )
             add(
                 Step(
                     "Рукав: прибавки",
-                    "С ряда ${p.cuffHemRows + 1} вяжите ${st.title.lowercase()}. Прибавок всего $sleeveInc, $incRhythm: " +
-                        "$incHow Номера рядов с прибавками — в таблице. В итоге от ${p.cuffStitches} " +
-                        "до ${p.topStitches} петель, и рукав вверху шириной ${fmtCm(p.topWidthCm)} см. Всего " +
-                        "${rowsWord(p.totalSleeveRows)}, длина детали ${fmtCm(p.sleevePieceCm)} см.",
+                    "С ряда ${p.cuffHemRows + 1} вяжите ${st.title.lowercase()}; подъём и конец ряда — как выше. " +
+                        "Прибавок всего $sleeveInc, $incRhythm. $incHow Номера рядов с прибавками — в таблице. " +
+                        "В итоге от ${p.cuffStitches} до ${p.topStitches} ${stitchesGen(p.topStitches)}, и рукав вверху шириной " +
+                        "${fmtCm(p.topWidthCm)} см. Всего ${rowsWord(p.totalSleeveRows)}, длина детали ${fmtCm(p.sleevePieceCm)} см.",
                     listOf("inc", st.term),
                 )
             )
@@ -590,17 +654,19 @@ object CrochetSweater : Pattern {
                     "Сборка",
                     "Разложите детали и приколите булавками. 1) Сшейте плечи: ${fmtCm(p.shoulderCm)} см у каждого " +
                         "плеча спинки и переда. 2) Верх рукава посредине приложите к плечевому шву, края — к боковым " +
-                        "краям спинки и переда: на каждую сторону ровно по ${fmtCm(p.armholeCm)} см. Пришейте. " +
-                        "3) Сшейте боковые швы и швы рукавов одной строчкой от манжеты до подмышки и дальше вниз до низа. " +
-                        "Шов делайте иглой с большим ушком, нитью той же пряжи.",
+                        "краям спинки и переда: на каждую сторону ровно по ${fmtCm(p.armholeCm)} см. Верх рукава — край " +
+                        "из петель, край проймы — торцы рядов, поэтому на каждый ряд тела приходится около $sewRatio " +
+                        "петли рукава. 3) Сшейте боковые швы и швы рукавов одной строчкой от манжеты до подмышки и дальше " +
+                        "вниз до низа, по ряду на ряд. Шов делайте иглой с большим ушком, нитью той же пряжи.",
                     listOf("cs_whip", "cs_drop"),
                 )
             )
             add(
                 Step(
                     "Обвязка горловины",
-                    "Крючком присоедините нить у плечевого шва и пройдите по краю горловины кругом: примерно " +
-                        "${stitchesWord(p.neckEdgeStitches)} сбн равномерно по спинке и перед, в углах выреза — по две " +
+                    "Крючком присоедините нить у плечевого шва и пройдите по краю горловины кругом: около " +
+                        "${p.neckEdgeStitches} сбн — по спинке и по дну выреза по сбн на каждую петлю, по вертикальным " +
+                        "краям выреза 2–3 сбн на каждый ряд, в углах выреза — по две " +
                         "петли. Закройте круг соединительным столбиком и свяжите ещё 1 круг сбн. Если горловина тянется, " +
                         "добавьте третий круг и слегка стяните.",
                     listOf("cs_edge", "sc", "slst"),
@@ -624,7 +690,7 @@ internal val CROCHET_SWEATER_TERMS: List<Term> = listOf(
         "cs_drop", "Спущенное плечо",
         "Крой, при котором плечевой шов лежит не на косточке плеча, а ниже, на верхней части руки. " +
             "Рукав пришивают прямым верхним краем к прямому краю спинки и переда: без выточек и округлых пройм. " +
-            "Поэтому рукав получается чуть короче, чем «от косточки плеча», а пройма глубокая."
+            "Рукав вяжите по внутреннему шву, от подмышки до запястья: спуск плеча уже учтён, ничего вычитать не нужно."
     ),
     Term(
         "cs_relief", "Рельефная резинка",

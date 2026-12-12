@@ -6,6 +6,7 @@ import io.github.bergru.petelka.engine.crochet.CrochetSweaterInput
 import io.github.bergru.petelka.engine.crochet.CrochetSweaterPlan
 import io.github.bergru.petelka.engine.crochet.SweaterHem
 import io.github.bergru.petelka.engine.crochet.SweaterStitch
+import io.github.bergru.petelka.engine.knit.BODY_SIZES
 import io.github.bergru.petelka.engine.knit.Ease
 import kotlin.math.abs
 import kotlin.test.Test
@@ -18,7 +19,7 @@ class CrochetSweaterTest {
     private val g = Gauge(15.0, 8.0)
     private val adultM = CrochetSweaterInput(
         g, SweaterStitch.DC, SweaterHem.RELIEF, Ease.STRAIGHT,
-        chestCm = 96.0, lengthCm = 60.0, sleeveCm = 44.0, wristCm = 16.0, neckCm = 20.0, hemCm = 6.0,
+        chestCm = 96.0, lengthCm = 60.0, sleeveCm = 44.0, wristCm = 16.0, neckCm = 22.0, hemCm = 6.0,
     )
 
     private fun ok(i: CrochetSweaterInput): CrochetSweaterPlan = when (val r = CrochetSweater.plan(i)) {
@@ -75,9 +76,10 @@ class CrochetSweaterTest {
         assertEquals(82, p.bodyChain)
         // пройма 0,19 × 105,6 = 20,06 см; верх рукава 40,13 × 1,5 = 60,2 → 60
         assertEquals(60, p.topStitches)
-        // горловина 20 × 1,5 = 30 п.; плечо (80−30)/2 = 25 п.
-        assertEquals(30, p.neckStitches)
-        assertEquals(25, p.shoulderStitches)
+        // горловина 22 × 1,5 = 33 → чётное 34 п.; плечо (80−34)/2 = 23 п.
+        // проём: 2 × 22 + 2 × 6 (вырез) = 56 см, не меньше 50 — голова пройдёт
+        assertEquals(34, p.neckStitches)
+        assertEquals(23, p.shoulderStitches)
         // низ 6 см × 0,8 = 4,8 → 5 р.; до плеча 54 × 0,8 = 43,2 → 43 р.; всего 48
         assertEquals(5, p.hemRows)
         assertEquals(43, p.bodyRows)
@@ -146,10 +148,31 @@ class CrochetSweaterTest {
     @Test
     fun `ошибки сочетаний`() {
         assertTrue(CrochetSweater.NECK in errors(adultM.copy(neckCm = 34.0, chestCm = 60.0, lengthCm = 40.0, sleeveCm = 30.0, wristCm = 12.0)))
-        assertTrue(CrochetSweater.WRIST in errors(adultM.copy(wristCm = 30.0, chestCm = 60.0, lengthCm = 40.0, sleeveCm = 30.0, neckCm = 14.0)))
+        assertTrue(CrochetSweater.WRIST in errors(adultM.copy(wristCm = 30.0, chestCm = 60.0, lengthCm = 40.0, sleeveCm = 30.0, neckCm = 20.0)))
         assertTrue(CrochetSweater.SLEEVE in errors(adultM.copy(sleeveCm = 15.0)))
         assertTrue(CrochetSweater.LENGTH in errors(adultM.copy(lengthCm = 30.0)))
         assertTrue(GENERAL_ERROR in errors(adultM.copy(gauge = Gauge(15.0, 1.0))))
+    }
+
+    @Test
+    fun `пресеты берут рукав из таблицы и горловину, в которую пройдёт голова`() {
+        for (size in BODY_SIZES) {
+            val preset = CrochetSweater.presets.first { it.title == size.title }
+            val v = preset.values
+            assertEquals(size.sleeveCm, parseNumber(v[CrochetSweater.SLEEVE]!!)!!, 0.001, size.title)
+            val neck = parseNumber(v[CrochetSweater.NECK]!!)!!
+            val length = parseNumber(v[CrochetSweater.LENGTH]!!)!!
+            val opening = 2 * neck + 2 * (length * 0.1).coerceIn(4.0, 8.0)
+            assertTrue(opening >= (0.38 * size.chestCm + 18).coerceIn(38.0, 50.0), "${size.title}: проём $opening")
+            if (size.chestCm >= 88) assertTrue(opening >= 50.0, "${size.title}: взрослому проём не меньше 50 см")
+        }
+    }
+
+    @Test
+    fun `слишком узкая горловина — ошибка с нужной шириной`() {
+        // 2 × 16 + 2 × 6 = 44 < 50
+        val e = errors(adultM.copy(neckCm = 16.0))[CrochetSweater.NECK]
+        assertTrue(e != null && "не меньше 19 см" in e, "ошибка: $e")
     }
 
     @Test

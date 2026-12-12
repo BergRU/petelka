@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.bergru.petelka.ui.chart
 
+import android.content.res.Configuration
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
@@ -36,12 +39,15 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -55,6 +61,7 @@ import io.github.bergru.petelka.ui.NumberField
 import io.github.bergru.petelka.ui.TermChips
 import io.github.bergru.petelka.ui.TopBar
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private enum class Tool { SYMBOL, COLOR, ERASE }
 private enum class View { GRID, WORDS }
@@ -75,11 +82,15 @@ fun ChartEditor(initial: SavedChart, onSave: (SavedChart) -> Unit, onClose: () -
     val history = remember { mutableStateListOf<Chart>() }
     var pending by remember { mutableStateOf<Chart?>(null) }
 
-    var view by remember { mutableStateOf(View.GRID) }
-    var tool by remember { mutableStateOf(Tool.SYMBOL) }
-    var moveMode by remember { mutableStateOf(false) }
-    var symbolId by remember { mutableStateOf(ChartSymbols.default(initial.chart.technique).id) }
-    var colorIdx by remember { mutableIntStateOf(0) }
+    // выбор инструмента и цвета переживает поворот экрана
+    var view by rememberSaveable { mutableStateOf(View.GRID) }
+    var tool by rememberSaveable { mutableStateOf(Tool.SYMBOL) }
+    var moveMode by rememberSaveable { mutableStateOf(false) }
+    var symbolId by rememberSaveable { mutableStateOf(ChartSymbols.default(initial.chart.technique).id) }
+    var colorIdx by rememberSaveable { mutableIntStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var hint by remember { mutableStateOf<String?>(null) }
     var dialog by remember { mutableStateOf<String?>(null) } // params, colors, picture, symbol
 
@@ -92,22 +103,29 @@ fun ChartEditor(initial: SavedChart, onSave: (SavedChart) -> Unit, onClose: () -
 
     val chart = saved.chart
     fun setChart(c: Chart) { saved = saved.copy(chart = c) }
+    /** Выбранный знак, если он подходит технике схемы; иначе основной (бывает после отмены смены техники). */
+    fun currentSymbol(): ChartSymbol {
+        val tech = saved.chart.technique
+        return ChartSymbols[symbolId]?.takeIf { ChartSymbols.fits(it, tech) } ?: ChartSymbols.default(tech)
+    }
+
     fun commit(c: Chart) {
-        if (c == chart) return
-        history.add(chart)
+        if (c == saved.chart) return
+        history.add(saved.chart)
         if (history.size > 100) history.removeAt(0)
         setChart(c)
     }
 
     fun applyCell(x: Int, y: Int) {
-        val c = chart
+        // всегда к актуальной схеме, а не к той, что была при последней перерисовке: быстрые касания не теряются
+        val c = saved.chart
         val n = when (tool) {
             Tool.SYMBOL -> {
-                val s = ChartSymbols[symbolId]
-                if (s != null && !c.fitsAt(x, symbolId)) {
+                val s = currentSymbol()
+                if (!c.fitsAt(x, s.id)) {
                     hint = "«${s.title}» занимает ${s.width} клетки в ряд, начиная с нажатой и вправо. Нажмите левее."
                     c
-                } else { hint = null; c.place(x, y, symbolId, colorIdx.coerceIn(c.palette.indices)) }
+                } else { hint = null; c.place(x, y, s.id, colorIdx.coerceIn(c.palette.indices)) }
             }
             Tool.COLOR -> c.paint(x, y, colorIdx.coerceIn(c.palette.indices))
             Tool.ERASE -> c.erase(x, y)
@@ -119,7 +137,7 @@ fun ChartEditor(initial: SavedChart, onSave: (SavedChart) -> Unit, onClose: () -
         }
     }
 
-    val symbolNow = ChartSymbols[symbolId] ?: ChartSymbols.default(chart.technique)
+    val symbolNow = currentSymbol()
 
     Scaffold(topBar = { TopBar(saved.name, onClose) }) { pad ->
         Column(Modifier.padding(pad)) {
@@ -130,6 +148,8 @@ fun ChartEditor(initial: SavedChart, onSave: (SavedChart) -> Unit, onClose: () -
             if (view == View.WORDS) {
                 ChartWords(saved, onChange = { saved = it }, modifier = Modifier.weight(1f))
             } else {
+              // панели над сеткой прокручиваются: в альбомной ориентации иначе сетке не остаётся места
+              Column(Modifier.heightIn(max = if (landscape) 130.dp else 340.dp).verticalScroll(rememberScrollState())) {
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -159,7 +179,7 @@ fun ChartEditor(initial: SavedChart, onSave: (SavedChart) -> Unit, onClose: () -
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         items(ChartSymbols.forTechnique(chart.technique), key = { it.id }) { s ->
-                            SymbolTile(s, chart.palette[colorIdx.coerceIn(chart.palette.indices)], s.id == symbolId) { symbolId = s.id; hint = null }
+                            SymbolTile(s, chart.palette[colorIdx.coerceIn(chart.palette.indices)], s.id == symbolNow.id) { symbolId = s.id; hint = null }
                         }
                     }
                     Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -196,12 +216,19 @@ fun ChartEditor(initial: SavedChart, onSave: (SavedChart) -> Unit, onClose: () -
                     TextButton(onClick = { saved = saved.copy(row = (saved.row - 1).coerceAtLeast(0)) }, enabled = saved.row > 0) { Text("−") }
                     TextButton(onClick = { saved = saved.copy(row = (saved.row + 1).coerceAtMost(chart.height)) }, enabled = saved.row < chart.height) { Text("+") }
                 }
+                if (tool == Tool.ERASE) {
+                    Text(
+                        "Ластик возвращает основной знак. Если нажать на косу, сотрётся вся коса целиком.",
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 12.dp),
+                    )
+                }
+              }
                 hint?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall) }
                 ChartGrid(
                     chart = chart,
                     markedRow = saved.row,
                     moveMode = moveMode,
-                    onGestureStart = { pending = chart },
+                    onGestureStart = { pending = saved.chart },
                     onCell = ::applyCell,
                     onRow = { r -> saved = saved.copy(row = if (saved.row == r) 0 else r) },
                     modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -235,10 +262,12 @@ fun ChartEditor(initial: SavedChart, onSave: (SavedChart) -> Unit, onClose: () -
                 }
             },
         )
-        "colors" -> ColorsDialog(chart.palette, onDismiss = { dialog = null }) { commit(chart.withPalette(it)); colorIdx = colorIdx.coerceIn(it.indices) }
+        "colors" -> ColorsDialog(chart.palette, onDismiss = { dialog = null }) { palette, map ->
+            commit(chart.withPalette(palette, map))
+            colorIdx = map.getOrNull(colorIdx)?.coerceIn(palette.indices) ?: 0
+        }
         "params" -> ParamsDialog(chart, onDismiss = { dialog = null }) { n ->
             commit(n)
-            if (!ChartSymbols.fits(symbolNow, n.technique)) symbolId = ChartSymbols.default(n.technique).id
             saved = saved.copy(row = saved.row.coerceAtMost(n.height))
         }
         "picture" -> AlertDialog(
@@ -247,12 +276,18 @@ fun ChartEditor(initial: SavedChart, onSave: (SavedChart) -> Unit, onClose: () -
             title = { Text("Картинка схемы") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Схема превратится в картинку с номерами рядов и петель.")
-                    Button(onClick = { ChartExport.share(context, saved); dialog = null }, modifier = Modifier.fillMaxWidth()) { Text("Поделиться") }
+                    Text(if (busy) "Готовлю картинку…" else "Схема превратится в картинку с номерами рядов и петель.")
+                    Button(
+                        enabled = !busy,
+                        onClick = { val s = saved; busy = true; scope.launch { ChartExport.share(context, s); busy = false; dialog = null } },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Поделиться") }
                     if (ChartExport.canSaveToGallery) {
-                        OutlinedButton(onClick = { ChartExport.saveToGallery(context, saved); dialog = null }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Сохранить в галерею")
-                        }
+                        OutlinedButton(
+                            enabled = !busy,
+                            onClick = { val s = saved; busy = true; scope.launch { ChartExport.saveToGallery(context, s); busy = false; dialog = null } },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Сохранить в галерею") }
                     } else {
                         Text("Чтобы сохранить, выберите в окне «Поделиться» пункт сохранения в файлы.", style = MaterialTheme.typography.bodySmall)
                     }
@@ -276,19 +311,30 @@ private fun SymbolTile(s: ChartSymbol, bgArgb: Int, selected: Boolean, onClick: 
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun ColorsDialog(palette: List<Int>, onDismiss: () -> Unit, onApply: (List<Int>) -> Unit) {
-    var colors by remember { mutableStateOf(palette) }
+private fun ColorsDialog(palette: List<Int>, onDismiss: () -> Unit, onApply: (palette: List<Int>, map: List<Int>) -> Unit) {
+    // каждый цвет помнит свой прежний номер (или -1, если он новый): по ним пересчитываются клетки схемы
+    var entries by remember { mutableStateOf(palette.mapIndexed { i, c -> i to c }) }
     var sel by remember { mutableIntStateOf(0) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = { onApply(colors); onDismiss() }) { Text("Готово") } },
+        confirmButton = {
+            TextButton(onClick = {
+                val map = palette.indices.map { old -> entries.indexOfFirst { it.first == old }.takeIf { it >= 0 } ?: 0 }
+                onApply(entries.map { it.second }, map)
+                onDismiss()
+            }) { Text("Готово") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
         title = { Text("Цвета схемы") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Для жаккарда: до ${Chart.MAX_COLORS} цветов ниток. Нажмите на цвет, чтобы его поменять.", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Для жаккарда: до ${Chart.MAX_COLORS} цветов ниток. Нажмите на цвет, чтобы его поменять. " +
+                        "Если убрать цвет, его клетки станут цветом А.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    colors.forEachIndexed { i, argb ->
+                    entries.forEachIndexed { i, (_, argb) ->
                         Box(
                             Modifier.size(40.dp).clip(CircleShape).background(Color(argb))
                                 .border(BorderStroke(if (i == sel) 3.dp else 1.dp, if (i == sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline), CircleShape)
@@ -302,18 +348,18 @@ private fun ColorsDialog(palette: List<Int>, onDismiss: () -> Unit, onApply: (Li
                     PRESET_COLORS.forEach { p ->
                         Box(
                             Modifier.size(34.dp).clip(CircleShape).background(Color(p)).border(BorderStroke(1.dp, MaterialTheme.colorScheme.outline), CircleShape)
-                                .clickable { colors = colors.toMutableList().also { it[sel] = p } },
+                                .clickable { entries = entries.toMutableList().also { it[sel] = it[sel].first to p } },
                         )
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
-                        onClick = { colors = colors + PRESET_COLORS[(colors.size + 3) % PRESET_COLORS.size]; sel = colors.size - 1 },
-                        enabled = colors.size < Chart.MAX_COLORS,
+                        onClick = { entries = entries + (-1 to PRESET_COLORS[(entries.size + 3) % PRESET_COLORS.size]); sel = entries.size - 1 },
+                        enabled = entries.size < Chart.MAX_COLORS,
                     ) { Text("Добавить цвет") }
                     OutlinedButton(
-                        onClick = { colors = colors.toMutableList().also { it.removeAt(sel) }; sel = sel.coerceAtMost(colors.size - 1) },
-                        enabled = colors.size > 1,
+                        onClick = { entries = entries.toMutableList().also { it.removeAt(sel) }; sel = sel.coerceAtMost(entries.size - 1) },
+                        enabled = entries.size > 1,
                     ) { Text("Убрать цвет") }
                 }
             }
@@ -348,7 +394,7 @@ private fun ParamsDialog(chart: Chart, onDismiss: () -> Unit, onApply: (Chart) -
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 NumberField("Ширина (петель)", w, { w = it.filter { c -> c.isDigit() } }, "", wErr)
                 NumberField("Высота (рядов)", h, { h = it.filter { c -> c.isDigit() } }, "", hErr)
-                Text("Если сделать схему меньше, лишние клетки справа и сверху пропадут. Это можно отменить кнопкой «Отменить».", style = MaterialTheme.typography.bodySmall)
+                Text("Если сделать схему меньше, лишние клетки слева и сверху пропадут. Это можно отменить кнопкой «Отменить».", style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Technique.entries.forEach { t -> FilterChip(technique == t, { technique = t }, { Text(t.title) }) }
                 }

@@ -42,7 +42,9 @@ import io.github.bergru.petelka.ui.TopBar
 @Composable
 fun ChartEditorScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    var charts by remember { mutableStateOf(ChartStore.load(context)) }
+    val loaded = remember { ChartStore.load(context) }
+    var charts by remember { mutableStateOf(loaded.charts) }
+    val canSave = loaded.canSave
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     var creating by rememberSaveable { mutableStateOf(false) }
     var renaming by rememberSaveable { mutableStateOf<String?>(null) }
@@ -50,7 +52,9 @@ fun ChartEditorScreen(onBack: () -> Unit) {
 
     fun persist(list: List<SavedChart>) {
         charts = list
-        if (!ChartStore.save(context, list)) {
+        if (!canSave) {
+            Toast.makeText(context, "Файл со схемами не удалось прочитать, поэтому изменения не сохраняются, чтобы ничего не потерять. Перезапустите приложение.", Toast.LENGTH_LONG).show()
+        } else if (!ChartStore.save(context, list)) {
             Toast.makeText(context, "Не получилось сохранить схемы: проверьте свободное место", Toast.LENGTH_LONG).show()
         }
     }

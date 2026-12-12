@@ -137,7 +137,26 @@ data class Chart(
 
     fun withMode(m: Mode): Chart = copy(mode = m)
 
-    /** Новая палитра. Клетки с исчезнувшим цветом получают первый. */
+    /**
+     * Новая палитра с пересчётом цветов клеток: [map] — для каждого старого номера цвета его новый номер.
+     * Так удаление цвета не перекрашивает чужие клетки: остальные цвета просто сдвигаются.
+     */
+    fun withPalette(p: List<Int>, map: List<Int>): Chart {
+        if (p.isEmpty() || p.size > MAX_COLORS) return this
+        return copy(palette = p, cells = cells.map { c ->
+            val n = map.getOrNull(c.color) ?: 0
+            c.copy(color = if (n in p.indices) n else 0)
+        })
+    }
+
+    /** Убрать цвет [index]: его клетки становятся цветом А (первым), остальные цвета сдвигаются. */
+    fun withoutColor(index: Int): Chart {
+        if (palette.size < 2 || index !in palette.indices) return this
+        val map = palette.indices.map { if (it == index) 0 else if (it > index) it - 1 else it }
+        return withPalette(palette.filterIndexed { i, _ -> i != index }, map)
+    }
+
+    /** Новая палитра без пересчёта. Клетки с исчезнувшим цветом получают первый. */
     fun withPalette(p: List<Int>): Chart {
         if (p.isEmpty() || p.size > MAX_COLORS) return this
         return copy(palette = p, cells = cells.map { if (it.color in p.indices) it else it.copy(color = 0) })
@@ -167,7 +186,8 @@ data class Chart(
     }
 
     /** Какие цвета палитры реально встречаются. */
-    fun usedColors(): List<Int> = cells.map { it.color }.distinct().sorted()
+    fun usedColors(): List<Int> =
+        cells.filter { it.symbol != ChartSymbols.CONT && it.symbol != ChartSymbols.NOSTITCH }.map { it.color }.distinct().sorted()
 
     /** Жаккард: в схеме больше одного цвета. */
     val isJacquard: Boolean get() = usedColors().size > 1

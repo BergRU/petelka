@@ -17,6 +17,8 @@ import io.github.bergru.petelka.engine.chart.Chart
 import io.github.bergru.petelka.engine.chart.ChartSymbols
 import io.github.bergru.petelka.engine.chart.Shape
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Картинка схемы: рисуется отдельно от экрана, чтобы получился ровный PNG на белом фоне. */
 object ChartExport {
@@ -82,13 +84,27 @@ object ChartExport {
         return File(dir, "petelka-schema-${ChartStore.safeId(id)}.png")
     }
 
-    /** Показать системное окно «Поделиться» с картинкой схемы. */
-    fun share(context: Context, saved: SavedChart) {
+    /** Нарисовать схему и записать PNG в папку отправки. Тяжёлая работа — звать не с главного потока. */
+    private fun writePng(context: Context, saved: SavedChart): File? = try {
+        val bmp = render(saved.chart, saved.name)
+        val file = exportFile(context, saved.id)
+        file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bmp.recycle()
+        file
+    } catch (e: Exception) {
+        null
+    } catch (e: OutOfMemoryError) {
+        null
+    }
+
+    /** Подготовить картинку (в фоне) и показать системное окно «Поделиться». */
+    suspend fun share(context: Context, saved: SavedChart) {
+        val file = withContext(Dispatchers.Default) { writePng(context, saved) }
+        if (file == null) {
+            Toast.makeText(context, "Не получилось сделать картинку. Попробуйте схему поменьше.", Toast.LENGTH_LONG).show()
+            return
+        }
         try {
-            val bmp = render(saved.chart, saved.name)
-            val file = exportFile(context, saved.id)
-            file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            bmp.recycle()
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.charts", file)
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "image/png"
@@ -97,33 +113,43 @@ object ChartExport {
             }
             context.startActivity(Intent.createChooser(send, "Поделиться схемой").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: Exception) {
-            Toast.makeText(context, "Не получилось сделать картинку. Попробуйте схему поменьше.", Toast.LENGTH_LONG).show()
-        } catch (e: OutOfMemoryError) {
-            Toast.makeText(context, "Схема слишком большая для картинки.", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "Не получилось поделиться картинкой.", Toast.LENGTH_LONG).show()
         }
     }
 
-    /** Сохранить картинку в галерею (папка Pictures/Петелька). Без разрешений это возможно с Android 10. */
+    /** Сохранить картинку в галерею (папка Pictures/Petelka). Без разрешений это возможно с Android 10. */
     val canSaveToGallery: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
 
-    fun saveToGallery(context: Context, saved: SavedChart) {
+    suspend fun saveToGallery(context: Context, saved: SavedChart) {
         if (!canSaveToGallery) return
-        try {
-            val bmp = render(saved.chart, saved.name)
-            val values = ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, "petelka-schema-${ChartStore.safeId(saved.id).take(8)}.png")
-                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Petelka")
+        val ok = withContext(Dispatchers.Default) {
+            var uri: android.net.Uri? = null
+            try {
+                val bmp = render(saved.chart, saved.name)
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, "petelka-schema-${ChartStore.safeId(saved.id).take(8)}.png")
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Petelka")
+                }
+                uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                val target = uri ?: throw IllegalStateException("нет места для картинки")
+                val stream = context.contentResolver.openOutputStream(target) ?: throw IllegalStateException("нет доступа")
+                stream.use { if (!bmp.compress(Bitmap.CompressFormat.PNG, 100, it)) throw IllegalStateException("не записалось") }
+                bmp.recycle()
+                true
+            } catch (e: Exception) {
+                // не оставляем в галерее пустую запись
+                uri?.let { runCatching { context.contentResolver.delete(it, null, null) } }
+                false
+            } catch (e: OutOfMemoryError) {
+                uri?.let { runCatching { context.contentResolver.delete(it, null, null) } }
+                false
             }
-            val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-            if (uri == null) throw IllegalStateException("нет места для картинки")
-            context.contentResolver.openOutputStream(uri)?.use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            bmp.recycle()
-            Toast.makeText(context, "Картинка сохранена в галерею", Toast.LENGTH_SHORT).show()
-        } catch (e: Exception) {
-            Toast.makeText(context, "Не получилось сохранить картинку", Toast.LENGTH_LONG).show()
-        } catch (e: OutOfMemoryError) {
-            Toast.makeText(context, "Схема слишком большая для картинки.", Toast.LENGTH_LONG).show()
         }
+        Toast.makeText(
+            context,
+            if (ok) "Картинка сохранена в галерею" else "Не получилось сохранить картинку. Попробуйте схему поменьше.",
+            Toast.LENGTH_LONG,
+        ).show()
     }
 }

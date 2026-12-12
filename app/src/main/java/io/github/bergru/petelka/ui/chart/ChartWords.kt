@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import io.github.bergru.petelka.engine.chart.ChartSymbols
 import io.github.bergru.petelka.engine.chart.ChartText
 import io.github.bergru.petelka.engine.chart.Mode
+import io.github.bergru.petelka.engine.chart.Technique
 import io.github.bergru.petelka.engine.parseNumber
 import io.github.bergru.petelka.ui.NumberField
 import io.github.bergru.petelka.ui.SectionTitle
@@ -45,7 +46,7 @@ fun ChartWords(saved: SavedChart, onChange: (SavedChart) -> Unit, modifier: Modi
     }
     val terms = buildList {
         add("chart_symbol"); add("chart_repeat")
-        if (chart.mode == Mode.FLAT) add("chart_wrong_side")
+        if (chart.mode == Mode.FLAT && chart.technique == Technique.KNIT) add("chart_wrong_side")
         if (chart.isJacquard) { add("jacquard"); add("floats") }
         if (used.any { it.width > 1 }) add("cable")
         if (used.any { it.id == ChartSymbols.NOSTITCH }) add("no_stitch")
@@ -57,9 +58,10 @@ fun ChartWords(saved: SavedChart, onChange: (SavedChart) -> Unit, modifier: Modi
             NumberField(
                 label = "Сколько петель в ряду изделия (необязательно)",
                 value = widthText,
-                onValueChange = {
-                    widthText = it
-                    onChange(saved.copy(fabricWidth = parseNumber(it)?.toInt()?.coerceIn(0, 10_000) ?: 0))
+                onValueChange = { raw ->
+                    val digits = raw.filter { it.isDigit() }.take(4)
+                    widthText = digits
+                    onChange(saved.copy(fabricWidth = digits.toIntOrNull() ?: 0))
                 },
                 suffix = "петель",
                 error = null,
@@ -70,7 +72,7 @@ fun ChartWords(saved: SavedChart, onChange: (SavedChart) -> Unit, modifier: Modi
                 style = MaterialTheme.typography.bodySmall,
             )
             description.notes.forEach {
-                Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp))
+                Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
             }
             SectionTitle("Ряды")
         }

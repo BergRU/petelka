@@ -16,6 +16,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -57,10 +59,11 @@ fun ChartGrid(
     val base = with(density) { 36.dp.toPx() }
     val gutterL = with(density) { 34.dp.toPx() }
     val gutterT = with(density) { 24.dp.toPx() }
-    var zoom by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
+    // масштаб и сдвиг переживают поворот экрана
+    var zoom by rememberSaveable { mutableFloatStateOf(1f) }
+    var offset by rememberSaveable(stateSaver = OffsetSaver) { mutableStateOf(Offset.Zero) }
     var size by remember { mutableStateOf(IntSize.Zero) }
-    var fitted by remember { mutableStateOf(false) }
+    var fitted by rememberSaveable { mutableStateOf(false) }
     val chartNow by rememberUpdatedState(chart)
     val moveNow by rememberUpdatedState(moveMode)
     val onCellNow by rememberUpdatedState(onCell)
@@ -92,6 +95,11 @@ fun ChartGrid(
         return Offset(x, y)
     }
 
+    // после уменьшения схемы или поворота экрана сдвиг не должен уводить сетку за край
+    LaunchedEffect(chart.width, chart.height, size) {
+        if (size.width > 0) offset = clampOffset(offset, zoom)
+    }
+
     Canvas(
         modifier
             .fillMaxSize()
@@ -102,6 +110,7 @@ fun ChartGrid(
                     var multi = false
                     var applied = false
                     var lastCell: Pair<Int, Int>? = null
+                    var rowTapped = false
                     val slop = viewConfiguration.touchSlop
 
                     fun cellAt(p: Offset): Pair<Int, Int>? {
@@ -116,16 +125,26 @@ fun ChartGrid(
 
                     fun apply(p: Offset) {
                         if (p.x < gutterL && p.y >= gutterT) {
-                            val cs = base * zoom
-                            val r = floor((p.y - gutterT - offset.y) / cs).toInt()
-                            if (r in 0 until chartNow.height) onRowNow(chartNow.height - r)
+                            // номер ряда: отметка меняется один раз за жест, чтобы не мигала
+                            if (!rowTapped) {
+                                val cs = base * zoom
+                                val r = floor((p.y - gutterT - offset.y) / cs).toInt()
+                                if (r in 0 until chartNow.height) onRowNow(chartNow.height - r)
+                                rowTapped = true
+                            }
                             applied = true
                             return
                         }
                         val c = cellAt(p) ?: return
                         if (!applied) onStartNow()
                         applied = true
-                        if (c != lastCell) { lastCell = c; onCellNow(c.first, c.second) }
+                        val prev = lastCell
+                        if (c != prev) {
+                            lastCell = c
+                            // клетки между двумя событиями протяжки тоже закрашиваются: быстрый палец не оставляет дыр
+                            if (prev == null) onCellNow(c.first, c.second)
+                            else lineCells(prev.first, prev.second, c.first, c.second).forEach { onCellNow(it.first, it.second) }
+                        }
                     }
 
                     do {
@@ -219,4 +238,25 @@ fun ChartGrid(
             drawContext.canvas.nativeCanvas.drawText("${ch.columnNumber(x)}", left + cs / 2, gutterT * 0.72f, paint)
         }
     }
+}
+
+private val OffsetSaver = Saver<Offset, List<Float>>(save = { listOf(it.x, it.y) }, restore = { Offset(it[0], it[1]) })
+
+/** Клетки по прямой от (x0, y0) к (x1, y1), без начальной и с конечной (Брезенхем). */
+internal fun lineCells(x0: Int, y0: Int, x1: Int, y1: Int): List<Pair<Int, Int>> {
+    val out = mutableListOf<Pair<Int, Int>>()
+    var x = x0
+    var y = y0
+    val dx = abs(x1 - x0)
+    val dy = -abs(y1 - y0)
+    val sx = if (x0 < x1) 1 else -1
+    val sy = if (y0 < y1) 1 else -1
+    var err = dx + dy
+    while (x != x1 || y != y1) {
+        val e2 = 2 * err
+        if (e2 >= dy) { err += dy; x += sx }
+        if (e2 <= dx) { err += dx; y += sy }
+        out += x to y
+    }
+    return out
 }

@@ -148,9 +148,9 @@ class ChartTest {
     @Test
     fun `коса считается одним знаком`() {
         val c = knit(6, 1).place(1, 0, "cr")
-        assertEquals("лиц., коса 2×2 вправо, лиц.", ChartText.describeRow(c, 0).text)
+        assertEquals("лиц., коса 2×2 вправо (2 петли на доп. спицу за работой), лиц.", ChartText.describeRow(c, 0).text)
         val two = knit(8, 1).place(0, 0, "cl").place(4, 0, "cl")
-        assertEquals("коса 2×2 влево ×2.", ChartText.describeRow(two, 0).text)
+        assertEquals("коса 2×2 влево (2 петли на доп. спицу перед работой) ×2.", ChartText.describeRow(two, 0).text)
     }
 
     @Test
@@ -175,6 +175,62 @@ class ChartTest {
         assertTrue(ChartText.repeatNotes(c, 20).isEmpty())
         assertTrue(ChartText.repeatNotes(c, 3)[0].contains("шире"))
         assertEquals("3 лиц., изн.", ChartText.describeRow(c, 0, 4).text)
+    }
+
+    @Test
+    fun `остаток раппорта на изнаночном ряду идёт первым и берётся с правого края схемы`() {
+        // ширина схемы 4, изделие 10 петель: 2 повтора и остаток 2
+        // слева направо в ряду 1: p k k k; в ряду 2 то же
+        val c = row(row(knit(4, 2, Mode.FLAT), 0, "pkkk"), 1, "pkkk")
+        assertEquals(
+            "Повторить 2 раза: 3 лиц., изн. Затем ещё 2 петли: 2 лиц.",
+            ChartText.describeRow(c, 0, 10).text,
+        )
+        // изнаночный ряд: слева направо; остаток — две правые клетки схемы (k k → читаются как 2 изн.)
+        assertEquals(
+            "Сначала 2 петли: 2 изн. Затем повторить 2 раза: лиц., 3 изн.",
+            ChartText.describeRow(c, 1, 10).text,
+        )
+    }
+
+    @Test
+    fun `остаток не разрывает косу`() {
+        val c = knit(4, 1).place(0, 0, "cr")
+        // остаток 2 меньше косы — в остаток ничего не попадает
+        assertEquals("Повторить 2 раза: коса 2×2 вправо (2 петли на доп. спицу за работой).", ChartText.describeRow(c, 0, 10).text)
+    }
+
+    @Test
+    fun `коса вправо и влево различаются рисунком и текстом`() {
+        val r = ChartSymbols["cr"]!!
+        val l = ChartSymbols["cl"]!!
+        assertTrue(r.explain.contains("за работой") && l.explain.contains("перед работой"))
+        // верхняя (сплошная) линия: у косы вправо снизу-слева вверх-вправо, у косы влево наоборот
+        val rTop = r.shapes.first() as Shape.Line
+        val lTop = l.shapes.first() as Shape.Line
+        assertTrue(rTop.y1 > rTop.y2 && lTop.y1 < lTop.y2)
+        // на изнаночной стороне вспомогательная спица держится с противоположной стороны
+        assertTrue(r.ws.one.contains("перед работой") && l.ws.one.contains("за работой"))
+    }
+
+    @Test
+    fun `удаление цвета сдвигает остальные и не перекрашивает чужое`() {
+        var c = Chart.blank(Technique.KNIT, Mode.ROUND, 4, 1, listOf(10, 20, 30, 40))
+        c = c.paint(1, 0, 1).paint(2, 0, 2).paint(3, 0, 3)
+        val r = c.withoutColor(1)
+        assertEquals(listOf(10, 30, 40), r.palette)
+        assertEquals(listOf(0, 0, 1, 2), (0..3).map { r.cell(it, 0).color })
+        // удаление первого: его клетки уходят в новый первый цвет
+        val r0 = c.withoutColor(0)
+        assertEquals(listOf(20, 30, 40), r0.palette)
+        assertEquals(listOf(0, 0, 1, 2), (0..3).map { r0.cell(it, 0).color })
+    }
+
+    @Test
+    fun `клетки нет петли и продолжения кос не делают схему жаккардом`() {
+        var c = Chart.blank(Technique.KNIT, Mode.ROUND, 6, 1, listOf(1, 2)).place(0, 0, "cr").place(5, 0, "x")
+        c = c.copy(cells = c.cells.mapIndexed { i, cell -> if (i == 5) cell.copy(color = 1) else cell })
+        assertTrue(!c.isJacquard)
     }
 
     @Test

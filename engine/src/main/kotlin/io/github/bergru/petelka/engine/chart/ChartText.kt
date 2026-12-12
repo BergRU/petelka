@@ -79,11 +79,12 @@ object ChartText {
         if (chart.mode == Mode.ROUND) {
             append("Вяжете по кругу, поэтому все ряды читаются справа налево.")
         } else {
-            append("Вяжете поворотными рядами: нечётные ряды (лицевые) читаются справа налево, ")
-            append("чётные (изнаночные) — слева направо, и знаки на них читаются «с изнанки»")
-            if (chart.technique == Technique.KNIT) append(": лицевая петля вяжется изнаночной, и наоборот")
-            append(".")
-            if (chart.technique == Technique.CROCHET) append(" Цепочки подъёма в начале ряда добавьте сами.")
+            append("Вяжете поворотными рядами: нечётные ряды читаются справа налево, чётные — слева направо. ")
+            if (chart.technique == Technique.KNIT) {
+                append("Чётные ряды изнаночные, и знаки на них читаются «с изнанки»: лицевая петля вяжется изнаночной, и наоборот.")
+            } else {
+                append("Знаки читаются так же, как нарисованы. Цепочки подъёма в начале ряда добавьте сами.")
+            }
         }
     }
 
@@ -102,13 +103,20 @@ object ChartText {
         val text = when {
             rep == null || rep.times < 1 || (rep.times == 1 && rep.remainder == 0) -> end(main)
             else -> {
-                val times = end("Повторить ${rep.times} ${plural(rep.times, "раз", "раза", "раз")}: $main")
+                val times = "Повторить ${rep.times} ${plural(rep.times, "раз", "раза", "раз")}: $main"
                 if (rep.remainder > 0) {
+                    // Повторы считаются от правого края (петля 1). Остаток — начало раппорта, то есть его правые клетки:
+                    // при чтении справа налево он идёт после повторов, при чтении слева направо — перед ними.
                     var cells = 0
-                    val part = toks.takeWhile { t -> (cells + t.cells <= rep.remainder).also { if (it) cells += t.cells } }
-                    val tail = if (part.isEmpty()) "" else " Затем ещё ${stitchesWord(cells)}: ${end(body(chart, part, ws))}"
-                    times + tail
-                } else times
+                    val ordered = if (chart.readsRightToLeft(y)) toks else toks.asReversed()
+                    val taken = ordered.takeWhile { t -> (cells + t.cells <= rep.remainder).also { if (it) cells += t.cells } }
+                    if (taken.isEmpty()) end(times) else {
+                        val part = if (chart.readsRightToLeft(y)) taken else taken.asReversed()
+                        val rest = end(body(chart, part, ws))
+                        if (chart.readsRightToLeft(y)) "${end(times)} Затем ещё ${stitchesWord(cells)}: $rest"
+                        else "Сначала ${stitchesWord(cells)}: $rest Затем ${end(times.replaceFirstChar { it.lowercase() })}"
+                    }
+                } else end(times)
             }
         }
         return RowText(y + 1, title, text)

@@ -43,6 +43,9 @@ object Yarn {
     /** Замена считается «другой толщины», если метраж расходится больше чем на эту долю. */
     const val THICKNESS_TOLERANCE = 0.20
 
+    private const val MAX_GRAMS_PER_CM2 = 0.5
+    private const val MAX_METERS_PER_GRAM = 20.0
+
     private const val S1 = "Образец"
     private const val S2 = "Изделие"
     private const val S3 = "Мотки"
@@ -103,13 +106,13 @@ object Yarn {
     )
 
     val origMeterage = NumberInput(
-        ORIG_M100, S4, "Метраж исходной пряжи", "м в 100 г", 10.0..2000.0,
+        ORIG_M100, S4, "Метраж исходной пряжи", "м в 100 г", 30.0..1500.0,
         missing = "Впишите, сколько метров в 100 г исходной пряжи. Это написано на ярлыке.",
         outOfRange = "Метраж обычно от 30 до 1500 м в 100 г. Если на ярлыке метры на 50 г, умножьте на два.",
         terms = listOf("yarn_meterage"),
     )
     val newMeterage = NumberInput(
-        NEW_M100, S5, "Метраж новой пряжи", "м в 100 г", 10.0..2000.0,
+        NEW_M100, S5, "Метраж новой пряжи", "м в 100 г", 30.0..1500.0,
         missing = "Впишите, сколько метров в 100 г новой пряжи. Это написано на ярлыке.",
         outOfRange = "Метраж обычно от 30 до 1500 м в 100 г. Если на ярлыке метры на 50 г, умножьте на два.",
         terms = listOf("yarn_meterage"),
@@ -187,6 +190,14 @@ object Yarn {
         if (errors.isNotEmpty()) return Calc.Invalid(errors)
 
         fun n(id: String) = parseNumber(raw[id].orEmpty())!!
+        // Вязаное полотно тяжелее 0,5 г/см² (5 кг на м²) не бывает: скорее всего, перепутаны граммы или сантиметры.
+        if (n(SAMPLE_G) / (n(SAMPLE_W) * n(SAMPLE_H)) > MAX_GRAMS_PER_CM2) {
+            return Calc.Invalid(mapOf(SAMPLE_G to "Образец получается слишком тяжёлым для своего размера. Проверьте вес в граммах и размеры в сантиметрах."))
+        }
+        // Больше 20 м на грамм (2000 м на 100 г) не бывает даже у самой тонкой нити.
+        if (raw[SKEIN_M].orEmpty().isNotBlank() && n(SKEIN_M) / n(SKEIN_G) > MAX_METERS_PER_GRAM) {
+            return Calc.Invalid(mapOf(SKEIN_M to "Слишком много метров для такого веса мотка. Проверьте ярлык: метры и граммы относятся к одному мотку."))
+        }
         val sampleArea = n(SAMPLE_W) * n(SAMPLE_H)
         val area = if (useArea) n(AREA) else n(AREA_W) * n(AREA_H)
         val reserve = if (raw[RESERVE].isNullOrBlank()) DEFAULT_RESERVE_PERCENT else n(RESERVE)

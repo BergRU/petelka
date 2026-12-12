@@ -67,14 +67,16 @@ fun YarnScreen(initialAreaCm2: Double?, onBack: () -> Unit) {
     val replaceErrors = if (replaceShown) (replaceCalc as? Calc.Invalid)?.errors.orEmpty() else emptyMap()
 
     @Composable
-    fun UField(spec: NumberInput) = NumberField(
-        spec.label, usage[spec.id].orEmpty(), { usage = usage + (spec.id to it) }, spec.unit, usageErrors[spec.id],
-    )
+    fun UField(spec: NumberInput) {
+        NumberField(spec.label, usage[spec.id].orEmpty(), { usage = usage + (spec.id to it) }, spec.unit, usageErrors[spec.id])
+        Hint(spec, usageErrors[spec.id])
+    }
 
     @Composable
-    fun RField(spec: NumberInput) = NumberField(
-        spec.label, replace[spec.id].orEmpty(), { replace = replace + (spec.id to it) }, spec.unit, replaceErrors[spec.id],
-    )
+    fun RField(spec: NumberInput) {
+        NumberField(spec.label, replace[spec.id].orEmpty(), { replace = replace + (spec.id to it) }, spec.unit, replaceErrors[spec.id])
+        Hint(spec, replaceErrors[spec.id])
+    }
 
     Scaffold(topBar = { TopBar("Расчёт пряжи", onBack) }) { pad ->
         Column(
@@ -114,13 +116,13 @@ fun YarnScreen(initialAreaCm2: Double?, onBack: () -> Unit) {
                 )
             }
             UField(Yarn.reservePercent)
-            Text(Yarn.reservePercent.hint.orEmpty(), style = MaterialTheme.typography.bodySmall)
 
             Text("Пряжа", style = MaterialTheme.typography.titleSmall)
             UField(Yarn.skeinGrams)
             UField(Yarn.skeinMeters)
 
             Button(onClick = { usageShown = true }, Modifier.fillMaxWidth()) { Text("Посчитать пряжу") }
+            if (usageErrors.isNotEmpty()) ErrorNote()
             if (usageShown) (usageCalc as? Calc.Ok)?.value?.let { UsageResult(it) }
 
             // ─────────── Замена пряжи ───────────
@@ -142,11 +144,24 @@ fun YarnScreen(initialAreaCm2: Double?, onBack: () -> Unit) {
             }
             RField(Yarn.newMeterage)
             RField(Yarn.newSkeinGrams)
-            Text(Yarn.newSkeinGrams.hint.orEmpty(), style = MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick = { replaceShown = true }, Modifier.fillMaxWidth()) { Text("Пересчитать на новую пряжу") }
+            if (replaceErrors.isNotEmpty()) ErrorNote()
             if (replaceShown) (replaceCalc as? Calc.Ok)?.value?.let { ReplaceResult(it) }
         }
     }
+}
+
+/** Подсказка под полем; когда у поля ошибка, её текст важнее. */
+@Composable
+private fun Hint(spec: NumberInput, error: String?) {
+    val hint = spec.hint
+    if (hint != null && error == null) Text(hint, style = MaterialTheme.typography.bodySmall)
+}
+
+/** Ошибки могут быть выше экрана, поэтому под кнопкой говорим об этом отдельно. */
+@Composable
+private fun ErrorNote() {
+    Text("Проверьте поля, отмеченные красным.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
 }
 
 @Composable

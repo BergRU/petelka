@@ -137,4 +137,15 @@ class YarnTest {
         val keys = Yarn.usageInputs.flatMap { it.terms } + Yarn.replaceInputs.flatMap { it.terms }
         for (k in keys) assertNotNull(Glossary[k], k)
     }
+
+    @Test
+    fun `нереальные сочетания`() {
+        // 500 г на 2×1 см — это 250 г/см²
+        assertTrue("sample_g" in errs(Yarn.usage(base + mapOf("sample_g" to "500", "sample_w" to "2", "sample_h" to "1"))))
+        // 5000 м в мотке на 50 г — 100 м/г
+        assertTrue("skein_m" in errs(Yarn.usage(base + ("skein_m" to "5000"))))
+        // граница метража: 30 и 1500 допустимы, 1501 нет
+        assertTrue("new_m100" in errs(Yarn.replace(mapOf("orig_m100" to "200", "new_m100" to "1501", "need_g" to "100"))))
+        okR(Yarn.replace(mapOf("orig_m100" to "30", "new_m100" to "1500", "need_g" to "100000", "new_skein_g" to "1")))
+    }
 }

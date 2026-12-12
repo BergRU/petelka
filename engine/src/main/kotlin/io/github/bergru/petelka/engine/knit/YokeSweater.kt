@@ -231,15 +231,17 @@ object YokeSweater : Pattern {
             steps = describe(p),
             schematics = listOf(
                 bodySchematic(
-                    m, m.half, p.bodyPart / g.stitchesPerCm * 0.55, g.cmOfRows(p.yokeRows),
-                    "Перед и спинка одинаковые. Вверху показана часть кокетки, которая приходится на перед.",
+                    m, m.half, p.castOn * p.bodyPart / p.totalAtEnd.toDouble() / g.stitchesPerCm, g.cmOfRows(p.yokeRows),
+                    "Перед и спинка одинаковые. Вверху показана часть кокетки, которая приходится на перед " +
+                        "(доля набора горловины в той же пропорции, что и в конце кокетки).",
                 ),
-                sleeveSchematic(m, p.sleeve, p.sleevePart / g.stitchesPerCm * 0.45, g.cmOfRows(p.yokeRows)),
+                sleeveSchematic(m, p.sleeve, p.castOn * p.sleevePart / p.totalAtEnd.toDouble() / g.stitchesPerCm, g.cmOfRows(p.yokeRows)),
             ),
             tables = listOfNotNull(table, sleeveTable(p.sleeve)),
             fabricAreaCm2 = area,
-            notes = listOf(
+            notes = listOfNotNull(
                 "Свитер выйдет ${fmtCm(m.chestFinCm)} см по груди (мерка ${fmtCm(p.input.chestCm)} см, ${p.input.ease.hint}).",
+                easeNote(p.input.ease, p.input.armholeCm),
             ),
         )
     }
@@ -254,17 +256,20 @@ object YokeSweater : Pattern {
                     "Что получится",
                     "Свитер ${fmtCm(m.chestFinCm)} см по груди (${i.ease.hint}), длина ${fmtCm(i.lengthCm)} см, " +
                         "рукав ${fmtCm(i.sleeveCm)} см. Кокетка глубиной ${fmtCm(i.armholeCm)} см займёт " +
-                        "${rowsWord(p.yokeRows)}. Набор петель — ряд 0.",
+                        "${rowsWord(p.yokeRows)}. Набор петель — ряд 0. В вязании по кругу «ряд» и «круг» — одно и то же: " +
+                        "один оборот вокруг свитера.",
                     listOf("gauge", "yoke"),
                 )
             )
             add(
                 Step(
                     "Набор и горловина",
-                    "Наберите ${stitchesWord(p.castOn)} на круговые спицы длиной 40 см, соедините в круг, не перекручивая. " +
-                        "Маркер начала круга поставьте посередине спинки. Ряды 1–${p.neckRibRows}: резинка 1×1, " +
-                        "около ${fmtCm(NECK_RIB_CM)} см.",
-                    listOf("cast_on", "circular", "join_round", "marker", "rib1"),
+                    "Наберите ${stitchesWord(p.castOn)} эластичным способом, например на двух сложенных вместе спицах (потом " +
+                        "одну уберите): обычный набор для горловины слишком тугой. Используйте круговые спицы длиной 40 см на " +
+                        "1–2 номера меньше основных, соедините в круг, не перекручивая. Маркер начала круга поставьте " +
+                        "посередине спинки. Ряды 1–${p.neckRibRows}: резинка 1×1, около ${fmtCm(NECK_RIB_CM)} см. " +
+                        "Дальше берите основные спицы.",
+                    listOf("cast_on", "elastic_cast_on", "circular", "join_round", "marker", "rib1"),
                 )
             )
             val rowsText = p.rounds.joinToString("; ") {

@@ -68,6 +68,34 @@ internal data class TopDownMeasures(
 
 internal const val NECK_RIB_CM = 2.0
 
+/** Опорные точки: обхват груди ребёнка -> обхват головы (по возрастным значениям HEAD_SIZES, см). */
+private val HEAD_BY_CHEST = listOf(
+    40.0 to 42.0, 50.0 to 46.0, 54.0 to 48.0, 58.0 to 50.0, 62.0 to 52.0,
+    66.0 to 53.0, 72.0 to 54.0, 78.0 to 55.0, 84.0 to 56.0,
+)
+
+/** Примерный обхват головы по обхвату груди: у взрослых 56 см, у детей по таблице возрастов. */
+internal fun headEstimateCm(chestCm: Double): Double {
+    if (chestCm <= HEAD_BY_CHEST.first().first) return HEAD_BY_CHEST.first().second
+    if (chestCm >= HEAD_BY_CHEST.last().first) return HEAD_BY_CHEST.last().second
+    val (a, b) = HEAD_BY_CHEST.zipWithNext().first { chestCm <= it.second.first }
+    return a.second + (b.second - a.second) * (chestCm - a.first) / (b.first - a.first)
+}
+
+/** Горловина не уже обхвата головы минус растяжение резинки (8 см): у взрослых не меньше 48 см. */
+internal fun minNeckCm(chestCm: Double): Double = headEstimateCm(chestCm) - 8.0
+
+/** Совет про пройму и посадку: для свободных фасонов пройму лучше делать глубже. */
+internal fun easeNote(ease: Ease, armholeCm: Double): String? =
+    if (ease == Ease.LOOSE || ease == Ease.OVERSIZE) {
+        "Для фасона «${ease.title}» пройму лучше делать на 1–3 см глубже, чем ${fmtCm(armholeCm)} см: " +
+            "иначе рукава будут тянуть корпус вверх. Можно изменить глубину проймы и пересчитать."
+    } else {
+        null
+    }
+
+internal const val RIB_NEEDLE_TIP = "Резинку вяжите спицами на 1–2 номера меньше, чем основную часть: она получится плотнее и аккуратнее."
+
 /** Ближайшее чётное, не меньше 2. */
 internal fun evenNear(x: Double): Int = maxOf(2, (x / 2).roundToInt() * 2)
 
@@ -128,6 +156,12 @@ internal fun measure(i: TopDownIn): Calc<TopDownMeasures> {
     if (i.neckCm > chestFin * 0.85) {
         errors[SweaterFields.NECK] = "Горловина (${fmtCm(i.neckCm)} см) почти как весь обхват свитера " +
             "(${fmtCm(chestFin)} см). Уменьшите горловину или выберите более свободный фасон."
+    }
+    val minNeck = minNeckCm(i.chestCm)
+    if (i.neckCm < minNeck - 0.01 && !errors.containsKey(SweaterFields.NECK)) {
+        errors[SweaterFields.NECK] = "Горловина ${fmtCm(i.neckCm)} см слишком узкая: голова не пролезет. " +
+            "Для такого размера нужно не меньше ${fmtCm(minNeck)} см (обхват головы около ${fmtCm(headEstimateCm(i.chestCm))} см, " +
+            "резинка растягивается примерно на 8 см). Увеличьте горловину; для ребёнка измерьте обхват головы."
     }
     val hemCm = (i.lengthCm * 0.08).coerceIn(2.5, 6.0)
     if (i.armholeCm < i.lengthCm && i.lengthCm - i.armholeCm - hemCm < 0) {
@@ -229,7 +263,7 @@ internal fun bodySteps(m: TopDownMeasures, firstRow: Int, bodySt: Int): List<Ste
             Step(
                 "Резинка внизу",
                 "Ряды $hemFrom–$hemTo: резинка 1×1 (одна лицевая, одна изнаночная), ${rowsWord(m.hemRows)} " +
-                    "(около ${fmtCm(m.hemCm)} см). Закройте петли свободно, в рисунке резинки.",
+                    "(около ${fmtCm(m.hemCm)} см). $RIB_NEEDLE_TIP Закройте петли свободно, в рисунке резинки.",
                 listOf("rib1", "bind_off"),
             )
         )
@@ -256,8 +290,9 @@ internal fun sleeveSteps(m: TopDownMeasures, sd: SleeveDown, u: Int, keptStitche
     return listOf(
         Step(
             "Рукав: соединение",
-            "Возьмите петли рукава ($keptStitches) с нити или булавки на спицы. Наберите по краю подреза ещё " +
-                "${stitchesWord(u)} (они стоят на корпусе под мышкой), всего ${stitchesWord(sd.startSt)}. " +
+            "Возьмите петли рукава ($keptStitches) с нити или булавки на спицы. Поднимите по краю подреза ещё " +
+                "${stitchesWord(u)} (под мышкой, между корпусом и рукавом: спица входит под крайние петли подреза), " +
+                "всего ${stitchesWord(sd.startSt)}. " +
                 "Нить присоедините в середине подмышки — там начинается каждый круг рукава. " +
                 "Вяжите на чулочных спицах или на круговых для рукавов; поставьте маркер начала круга.",
             listOf("holder", "pick_up", "dpn", "marker", "underarm"),
@@ -266,7 +301,7 @@ internal fun sleeveSteps(m: TopDownMeasures, sd: SleeveDown, u: Int, keptStitche
         Step(
             "Манжета",
             "Ряды $cuffFrom–$cuffTo: резинка 1×1, ${rowsWord(sd.cuffRows)} (около ${fmtCm(m.cuffCm)} см).$fix " +
-                "Закройте петли свободно, в рисунке резинки. Второй рукав свяжите так же.",
+                "$RIB_NEEDLE_TIP Закройте петли свободно, в рисунке резинки. Второй рукав свяжите так же.",
             listOf("rib1", "bind_off"),
         ),
     )

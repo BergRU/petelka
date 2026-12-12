@@ -96,6 +96,43 @@ class YokeSweaterTest {
     }
 
     @Test
+    fun `полный перебор размеров, фасонов и плотностей без мусора`() {
+        val gauges = listOf(Gauge(22.0, 30.0), Gauge(14.0, 20.0), Gauge(30.0, 42.0), Gauge(10.0, 14.0), Gauge(40.0, 56.0))
+        var okCount = 0
+        for (s in BODY_SIZES) for (e in Ease.entries) for (gauge in gauges) for (rounds in listOf(3, 4)) {
+            val i = YokeInput(gauge, s.chestCm, e, s.lengthCm, s.armholeCm + 1, s.neckCm, s.sleeveCm, s.bicepsCm, s.wristCm, rounds)
+            when (val r = YokeSweater.plan(i)) {
+                is Calc.Ok -> {
+                    okCount++
+                    assertConsistent(r.value, gauge)
+                    val res = YokeSweater.result(r.value)
+                    (res.steps.map { it.text } + res.notes).forEach {
+                        assertTrue("NaN" !in it && "Infinity" !in it && "null" !in it, "мусор в «$it»")
+                    }
+                    assertTrue(res.fabricAreaCm2!! > 0)
+                }
+                is Calc.Invalid -> assertTrue(r.errors.isNotEmpty() && r.errors.values.all { it.isNotBlank() })
+            }
+        }
+        assertTrue(okCount > 150, "расчётов слишком мало: $okCount")
+    }
+
+    @Test
+    fun `выкройка кокетки, верх по набору`() {
+        val p = ok(womanM)
+        val region = YokeSweater.result(p).schematics.first().regions.last()
+        val maxY = region.outline.maxOf { it.y }
+        val topEdge = region.outline.filter { it.y == maxY }
+        // верх перед/спинка: доля набора 112 × 107/344 петель при 2,2 п/см
+        assertEquals(112 * 107 / 344.0 / 2.2, topEdge.maxOf { it.x } - topEdge.minOf { it.x }, 0.01)
+    }
+
+    @Test
+    fun `слишком узкая горловина`() {
+        assertTrue(SweaterFields.NECK in errors(womanM.copy(neckCm = 40.0)))
+    }
+
+    @Test
     fun `ошибки ввода`() {
         assertTrue(SweaterFields.NECK in errors(womanM.copy(neckCm = 100.0)))
         assertTrue(SweaterFields.WRIST in errors(womanM.copy(wristCm = 40.0)))

@@ -17,52 +17,54 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-
-/** Изделия каталога. [ready] — калькулятор уже работает, остальные видны как план. */
-enum class Catalog(val group: String, val title: String, val hint: String, val ready: Boolean = false) {
-    CUFF_HAT("Спицы", "Шапка с отворотом", "Резинка, гладь, макушка клиньями", ready = true),
-    BEANIE("Спицы", "Бини и другие шапки", "Двойная, «звёздочка», без отворота"),
-    SCARF("Спицы", "Шарф, снуд, плед", "Размер и раппорт узора"),
-    SOCKS("Спицы", "Носки", "Пятка со стенкой или «бумеранг»"),
-    MITTENS("Спицы", "Варежки", "С клином большого пальца"),
-    SWEATER("Спицы", "Свитер", "Реглан сверху, кокетка, втачной рукав"),
-    CROCHET_HAT("Крючок", "Шапки, носки, свитеры", "Те же изделия крючком"),
-    AMIGURUMI("Крючок", "Амигуруми", "Шар, цилиндр, конус по спирали"),
-    MOTIFS("Крючок", "Мотивы и салфетки", "Бабушкин квадрат, круглые мотивы"),
-}
+import io.github.bergru.petelka.engine.Craft
+import io.github.bergru.petelka.engine.Pattern
+import io.github.bergru.petelka.engine.Patterns
 
 @Composable
-fun HomeScreen(onOpen: (Catalog) -> Unit, onGlossary: () -> Unit) {
+fun HomeScreen(
+    onOpen: (Pattern) -> Unit,
+    onGlossary: () -> Unit,
+    onProjects: () -> Unit,
+    onYarn: () -> Unit,
+    onChart: () -> Unit,
+) {
     Scaffold(topBar = { TopBar("Петелька") }) { pad ->
         LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding(), bottom = 24.dp + pad.calculateBottomPadding()),
+            contentPadding = PaddingValues(
+                start = 16.dp, end = 16.dp,
+                top = pad.calculateTopPadding(), bottom = 24.dp + pad.calculateBottomPadding(),
+            ),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Catalog.entries.groupBy { it.group }.forEach { (group, items) ->
-                item { SectionTitle(group) }
-                items(items) { item -> CatalogCard(item, onOpen) }
+            item {
+                Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onProjects, modifier = Modifier.fillMaxWidth()) { Text("Мои проекты и счётчик рядов") }
+                    OutlinedButton(onClick = onYarn, modifier = Modifier.fillMaxWidth()) { Text("Расчёт пряжи") }
+                    OutlinedButton(onClick = onChart, modifier = Modifier.fillMaxWidth()) { Text("Схема-сетка узора") }
+                }
+            }
+            Craft.entries.forEach { craft ->
+                val list = Patterns.all.filter { it.craft == craft }
+                if (list.isNotEmpty()) {
+                    item { SectionTitle(craft.title) }
+                    items(list, key = { it.id }) { CatalogCard(it, onOpen) }
+                }
             }
             item {
                 SectionTitle("Справка")
-                OutlinedButton(onClick = onGlossary, modifier = Modifier.fillMaxWidth()) {
-                    Text("Словарь приёмов")
-                }
+                OutlinedButton(onClick = onGlossary, modifier = Modifier.fillMaxWidth()) { Text("Словарь приёмов") }
             }
         }
     }
 }
 
 @Composable
-private fun CatalogCard(item: Catalog, onOpen: (Catalog) -> Unit) {
-    val colors = if (item.ready) {
-        CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-    } else {
-        CardDefaults.cardColors()
-    }
+private fun CatalogCard(item: Pattern, onOpen: (Pattern) -> Unit) {
     Card(
         onClick = { onOpen(item) },
         enabled = item.ready,
-        colors = colors,
+        colors = if (item.ready) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer) else CardDefaults.cardColors(),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(16.dp)) {

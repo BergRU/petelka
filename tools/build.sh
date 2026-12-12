@@ -13,6 +13,8 @@ WORK="${PETELKA_BUILD_DIR:-$HOME/.cache/petelka-build}"
 export JAVA_HOME="${PETELKA_JAVA_HOME:-/usr/lib/jvm/java-17-openjdk-amd64}"
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/android-sdk}"
 TASK="${1:-assembleDebug}"
+# PETELKA_GRADLE_FLAGS="--no-daemon" — для параллельных сборок (без висящих в памяти демонов)
+GFLAGS="${PETELKA_GRADLE_FLAGS:-}"
 
 [ -d "$JAVA_HOME" ] || { echo "нет JDK 17 в $JAVA_HOME (PETELKA_JAVA_HOME — свой путь)" >&2; exit 1; }
 
@@ -25,13 +27,13 @@ cd "$WORK"
 chmod +x gradlew
 
 if [ "$TASK" = "test" ]; then
-  ./gradlew --console=plain :engine:test
+  ./gradlew --console=plain $GFLAGS :engine:test
   exit 0
 fi
 
 [ -d "$ANDROID_HOME/platforms" ] || { echo "нет Android SDK в $ANDROID_HOME" >&2; exit 1; }
 echo "sdk.dir=$ANDROID_HOME" > local.properties
-./gradlew --console=plain :engine:test ":app:$TASK"
+./gradlew --console=plain $GFLAGS :engine:test ":app:$TASK"
 
 mkdir -p "$SRC/out"
 VN="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)"

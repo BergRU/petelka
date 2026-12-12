@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-package io.github.bergru.petelka.engine.hat
+package io.github.bergru.petelka.engine.knit
 
 /**
  * Ориентировочные мерки головы по возрасту. Нужны, когда мерку снять не у кого.

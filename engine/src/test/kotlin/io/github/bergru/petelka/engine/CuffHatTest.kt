@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.bergru.petelka.engine
 
-import io.github.bergru.petelka.engine.hat.CuffHat
-import io.github.bergru.petelka.engine.hat.CuffHatInput
-import io.github.bergru.petelka.engine.hat.CuffHatPlan
-import io.github.bergru.petelka.engine.hat.Fit
-import io.github.bergru.petelka.engine.hat.HEAD_SIZES
-import io.github.bergru.petelka.engine.hat.Rib
+import io.github.bergru.petelka.engine.knit.CuffHat
+import io.github.bergru.petelka.engine.knit.CuffHatInput
+import io.github.bergru.petelka.engine.knit.CuffHatPlan
+import io.github.bergru.petelka.engine.knit.Fit
+import io.github.bergru.petelka.engine.knit.HEAD_SIZES
+import io.github.bergru.petelka.engine.knit.Rib
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -14,13 +14,10 @@ import kotlin.test.assertTrue
 import kotlin.test.fail
 
 class CuffHatTest {
-    private val adultM = CuffHatInput(
-        stitchesPer10cm = 22.0, rowsPer10cm = 30.0,
-        headCm = 56.0, depthCm = 21.0, cuffCm = 6.0,
-        fit = Fit.REGULAR, rib = Rib.RIB_2X2, wedges = 8,
-    )
+    private val g = Gauge(22.0, 30.0)
+    private val adultM = CuffHatInput(g, headCm = 56.0, depthCm = 21.0, cuffCm = 6.0, Fit.REGULAR, Rib.RIB_2X2, wedges = 8)
 
-    private fun ok(input: CuffHatInput): CuffHatPlan = when (val r = CuffHat.calculate(input)) {
+    private fun ok(input: CuffHatInput): CuffHatPlan = when (val r = CuffHat.plan(input)) {
         is Calc.Ok -> r.value
         is Calc.Invalid -> fail("ожидался расчёт, а пришли ошибки: ${r.errors}")
     }
@@ -40,8 +37,8 @@ class CuffHatTest {
         p.crown.forEach { assertEquals(it.stitchesLeft, it.perNeedle.sum(), "раскладка по спицам, ряд ${it.row}") }
         assertEquals(p.totalRows + 1, p.widthProfile().size, "профиль: ряд 0 и все ряды")
         assertTrue(p.crown.zipWithNext().all { (a, b) -> b.row == a.row + 1 }, "ряды идут подряд")
-        assertTrue(p.steps.isNotEmpty())
-        p.steps.flatMap { it.terms }.forEach { assertTrue(Glossary[it] != null, "термин $it есть в словаре") }
+        val r = CuffHat.result(p)
+        r.steps.flatMap { it.terms }.forEach { assertTrue(Glossary[it] != null, "термин $it есть в словаре") }
     }
 
     @Test
@@ -73,46 +70,54 @@ class CuffHatTest {
     @Test
     fun `все размеры из таблицы считаются при обычной плотности`() {
         for (size in HEAD_SIZES) for (w in CuffHat.WEDGE_CHOICES) for (rib in Rib.entries) for (fit in Fit.entries) {
-            val p = ok(
-                CuffHatInput(22.0, 30.0, size.headCm, size.depthCm, size.cuffCm, fit, rib, w)
-            )
+            val p = ok(CuffHatInput(g, size.headCm, size.depthCm, size.cuffCm, fit, rib, w))
             assertConsistent(p)
-            assertTrue(p.crownRows <= maxOf(p.wedgeStitches - 1, (p.gauge.rowsFor(size.depthCm) * 0.5).toInt()))
+            assertTrue(p.crownRows <= maxOf(p.wedgeStitches - 1, (g.rowsFor(size.depthCm) * 0.5).toInt()))
         }
     }
 
     @Test
     fun `толстая и тонкая пряжа`() {
-        assertConsistent(ok(adultM.copy(stitchesPer10cm = 12.0, rowsPer10cm = 16.0)))
-        assertConsistent(ok(adultM.copy(stitchesPer10cm = 32.0, rowsPer10cm = 44.0)))
+        assertConsistent(ok(adultM.copy(gauge = Gauge(12.0, 16.0))))
+        assertConsistent(ok(adultM.copy(gauge = Gauge(32.0, 44.0))))
     }
 
     @Test
-    fun `пустые поля дают понятные ошибки по каждому полю`() {
-        val r = CuffHat.calculate(CuffHatInput(null, null, null, null, null))
+    fun `пустые поля дают понятные ошибки по каждому числовому полю`() {
+        val r = CuffHat.calculate(emptyMap())
         assertIs<Calc.Invalid>(r)
-        assertEquals(Field.entries.toSet(), r.errors.keys)
+        assertEquals(setOf(Inputs.STITCHES, Inputs.ROWS, CuffHat.HEAD, CuffHat.DEPTH, CuffHat.CUFF), r.errors.keys)
     }
 
     @Test
-    fun `нереальные числа отклоняются`() {
-        val r = CuffHat.calculate(adultM.copy(stitchesPer10cm = 200.0, headCm = 5.0))
+    fun `нереальные числа и мусор отклоняются`() {
+        val r = CuffHat.calculate(CuffHat.example + mapOf(Inputs.STITCHES to "200", CuffHat.HEAD to "5", CuffHat.CUFF to "abc"))
         assertIs<Calc.Invalid>(r)
-        assertEquals(setOf(Field.GAUGE_STITCHES, Field.HEAD), r.errors.keys)
+        assertEquals(setOf(Inputs.STITCHES, CuffHat.HEAD, CuffHat.CUFF), r.errors.keys)
     }
 
     @Test
     fun `мелкая глубина при редких рядах — ошибка на глубине`() {
-        val r = CuffHat.calculate(adultM.copy(rowsPer10cm = 10.0, depthCm = 8.0, cuffCm = 2.0))
+        val r = CuffHat.plan(adultM.copy(gauge = Gauge(22.0, 10.0), depthCm = 8.0, cuffCm = 2.0))
         assertIs<Calc.Invalid>(r)
-        assertEquals(setOf(Field.DEPTH), r.errors.keys)
+        assertEquals(setOf(CuffHat.DEPTH), r.errors.keys)
     }
 
     @Test
     fun `маленькая шапка на чулочных спицах`() {
         val p = ok(adultM.copy(headCm = 38.0, depthCm = 12.0, cuffCm = 3.0))
         assertTrue(p.circumferenceCm < 46)
-        assertTrue(p.steps.any { "чулочные" in it.text && it.title == "Набор петель" })
+        assertTrue(CuffHat.result(p).steps.any { "чулочные" in it.text && it.title == "Набор петель" })
         assertConsistent(p)
+    }
+
+    @Test
+    fun `выкройка шапки — профиль по убавкам`() {
+        val r = CuffHat.result(ok(adultM))
+        val s = r.schematics.single()
+        assertEquals(3, s.regions.size)
+        val top = s.regions.last().outline.maxOf { it.y }
+        assertEquals(27.0, top, 0.01)          // 81 ряд / 3 р/см
+        assertTrue(r.fabricAreaCm2!! in 1000.0..1700.0) // ~54,5 см × 27 см минус макушка
     }
 }

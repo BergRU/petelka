@@ -14,13 +14,13 @@ data class Gauge(val stitchesPer10cm: Double, val rowsPer10cm: Double) {
     fun rowsFor(cm: Double): Int = (cm * rowsPerCm).roundToInt()
 }
 
-/** Поле ввода, к которому относится ошибка: интерфейс показывает текст прямо под ним. */
-enum class Field { GAUGE_STITCHES, GAUGE_ROWS, HEAD, DEPTH, CUFF }
-
-/** Итог расчёта: либо готовый план, либо список ошибок по полям. */
+/**
+ * Итог расчёта: либо готовый результат, либо ошибки по полям.
+ * Ключ ошибки — id поля из [Pattern.inputs] или [GENERAL_ERROR], если ошибка про сочетание полей.
+ */
 sealed interface Calc<out T> {
     data class Ok<T>(val value: T) : Calc<T>
-    data class Invalid(val errors: Map<Field, String>) : Calc<Nothing>
+    data class Invalid(val errors: Map<String, String>) : Calc<Nothing>
 }
 
 /** Один шаг описания для вязальщицы. [terms] — ключи словаря [Glossary], которые стоит пояснить. */
@@ -62,17 +62,3 @@ fun rowsWord(n: Int) = "$n ${plural(n, "ряд", "ряда", "рядов")}"
 /** Разбор числа из поля ввода: принимает и запятую, и точку. Пустое или мусор — null. */
 fun parseNumber(text: String): Double? =
     text.trim().replace(',', '.').takeIf { it.isNotEmpty() }?.toDoubleOrNull()
-
-/** Проверка числа на диапазон с понятными для новичка текстами. */
-internal fun MutableMap<Field, String>.requireIn(
-    field: Field,
-    value: Double?,
-    range: ClosedFloatingPointRange<Double>,
-    missing: String,
-    outOfRange: String,
-) {
-    when {
-        value == null -> put(field, missing)
-        value !in range -> put(field, outOfRange)
-    }
-}

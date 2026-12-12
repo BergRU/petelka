@@ -38,6 +38,7 @@ class CrochetSocksTest {
         assertEquals(p.heelFinalStitches, CrochetSocks.heelRoundsOf(c).last())
         c.heel.rounds.filter { it.decreasing }.forEach { assertEquals(it.before, 2 * (4 + it.plain)) }
         assertTrue(p.footRows >= 1)
+        assertTrue(CrochetSocks.result(c).steps.none { "рядов" in it.text }, "в круговом вязании — круги")
         CrochetSocks.result(c).steps.flatMap { it.terms }.forEach { assertTrue(Glossary[it] != null, "термин $it") }
     }
 
@@ -109,5 +110,14 @@ class CrochetSocksTest {
     fun `ошибки ввода привязаны к полям`() {
         val r = CrochetSocks.calculate(CrochetSocks.example + (CrochetSocks.FOOT to "") + (CrochetSocks.GIRTH to "5"))
         assertTrue(r is Calc.Invalid && CrochetSocks.FOOT in r.errors && CrochetSocks.GIRTH in r.errors)
+    }
+
+    @Test
+    fun `слишком мелкая мерка при толстой пряже — предупреждение`() {
+        // 0,5 п/см: обхват 10 × 0,95 × 0,5 = 4,75 петли, минимум 16
+        val c = calc(Inputs.STITCHES to "5", Inputs.ROWS to "6", CrochetSocks.FOOT to "12", CrochetSocks.GIRTH to "10", CrochetSocks.LEG to "6", CrochetSocks.CUFF to "2")
+        assertEquals(16, c.plan.stitches)
+        assertTrue(CrochetSocks.result(c).notes.any { "тонкую пряжу" in it })
+        assertTrue(CrochetSocks.result(calc()).notes.none { "тонкую пряжу" in it })
     }
 }

@@ -25,7 +25,6 @@ import io.github.bergru.petelka.engine.knit.FOOT_SIZES
 import io.github.bergru.petelka.engine.fmtCm
 import io.github.bergru.petelka.engine.invalid
 import io.github.bergru.petelka.engine.rect
-import io.github.bergru.petelka.engine.rowsWord
 import io.github.bergru.petelka.engine.stitchesWord
 import kotlin.math.roundToInt
 
@@ -64,6 +63,8 @@ data class CrochetSockPlan(
     val heelRows: Int,
     val heelTipRows: Int,
     val heelFinalStitches: Int,
+    /** Сколько петель в круге дала бы мерка (до округления и минимума). */
+    val targetStitches: Double,
 )
 
 object CrochetSocks : Pattern {
@@ -81,7 +82,7 @@ object CrochetSocks : Pattern {
     const val CUFF = "cuff"
     const val FIT = "fit"
 
-    private const val MIN_STITCHES = 16
+    private const val MIN_STITCHES = MIN_ROUND_STITCHES
     private const val TOE_START = 12
 
     override val inputs = Inputs.crochetGauge() + listOf(
@@ -99,9 +100,9 @@ object CrochetSocks : Pattern {
         ),
         NumberInput(
             LEG, "Высота носка", "Высота паголенка", "см", 2.0..40.0,
-            missing = "Введите высоту от пятки до верхнего края.",
+            missing = "Введите высоту паголенка: от окошка пятки до верхнего края, край входит.",
             outOfRange = "Высота обычно от 2 см (следки) до 40 см (гольфы).",
-            hint = "Считается от окошка пятки вверх, край сюда входит.",
+            hint = "От окошка пятки до верхнего края; высота края входит в эту цифру.",
         ),
         NumberInput(
             CUFF, "Высота носка", "Высота края", "см", 1.0..10.0,
@@ -137,7 +138,8 @@ object CrochetSocks : Pattern {
         val rpc = g.rowsPerCm
         val fit = SockFit.valueOf(v.choice(FIT))
 
-        val n = maxOf(MIN_STITCHES, ((v.num(GIRTH) * (1 + fit.ease) * s) / 4).roundToInt() * 4)
+        val target = v.num(GIRTH) * (1 + fit.ease) * s
+        val n = maxOf(MIN_STITCHES, (target / 4).roundToInt() * 4)
         val circ = n / s
         val toeRows = (n - 8) / 4          // 12 + 4·(k−1) = n при k = (n − 8) / 4
         val heelStitches = n + 2
@@ -149,20 +151,21 @@ object CrochetSocks : Pattern {
         if (before < toeRows + 1) {
             return invalid(
                 GENERAL_ERROR,
-                "Стопа короче, чем мысок и пятка вместе: мысок — ${rowsWord(toeRows)} (${fmtCm(toeRows / rpc)} см), " +
+                "Стопа короче, чем мысок и пятка вместе: мысок — ${roundsWord(toeRows)} (${fmtCm(toeRows / rpc)} см), " +
                     "пятка — ${fmtCm(heelCm)} см. Увеличьте длину стопы или уменьшите обхват стопы.",
             )
         }
         val legRows = g.rowsFor(v.num(LEG))
         val cuffRows = maxOf(1, g.rowsFor(v.num(CUFF)))
         if (legRows < cuffRows) {
-            return invalid(CUFF, "Край (${rowsWord(cuffRows)}) выше всего паголенка (${rowsWord(legRows)}). Уменьшите край или увеличьте высоту паголенка.")
+            return invalid(CUFF, "Край (${roundsWord(cuffRows)}) выше всего паголенка (${roundsWord(legRows)}). Уменьшите край или увеличьте высоту паголенка.")
         }
         val plan = CrochetSockPlan(
             stitches = n, circumferenceCm = circ, toeRows = toeRows, footRows = before - toeRows,
             holeRound = before + 1, legFirstRound = before + 2, legPlainRows = legRows - cuffRows,
             cuffRows = cuffRows, lastRound = before + 1 + legRows,
             heelStitches = heelStitches, heelRows = heelRows, heelTipRows = heel.rows, heelFinalStitches = heel.finalStitches,
+            targetStitches = target,
         )
         return Calc.Ok(Calculated(plan, heel, s, rpc))
     }
@@ -201,19 +204,24 @@ object CrochetSocks : Pattern {
             )
             add(
                 Step(
-                    "Мысок: круги 1–${p.toeRows}",
-                    "Свяжите 6 в. п. Круг 1: по цепочке вдоль и обратно по другой её стороне — 12 сбн, " +
-                        "на концах овала по 3 сбн в одну петлю. Круги 2–${p.toeRows}: по 2 прибавки на каждом из двух " +
-                        "концов овала (4 за круг), остальные петли — сбн. Каждый круг на 4 петли длиннее " +
-                        "предыдущего: от 12 до $n петель, как в таблице ниже.",
+                    "Мысок: ${(roundsRange(1, p.toeRows))}",
+                    "Свяжите 5 в. п. Круг 1: первую в. п. от крючка не вяжите, начните со 2-й. " +
+                        "Сбн во 2-ю, 3-ю и 4-ю в. п. (3 сбн), 3 сбн в 5-ю (последнюю) — это один конец овала. Затем вдоль " +
+                        "обратной стороны цепочки по сбн в 4-ю, 3-ю и 2-ю (3 сбн) и 3 сбн в 1-ю в. п., которую пропустили, — " +
+                        "второй конец овала. Всего 12 сбн. Маркер поставьте в последнюю сбн круга 1: она на конце овала, " +
+                        "то есть на боковом краю носка. Отсюда начинается каждый следующий круг. " +
+                        "${cap(roundsRange(2, p.toeRows))}: по 2 прибавки на каждом из двух концов овала (4 за круг) — " +
+                        "в первую и в последнюю сбн каждой группы петель на конце, остальные петли — сбн. " +
+                        "Например, круг 2: 3 сбн (бок), прибавка, сбн, прибавка (конец), 3 сбн (бок), прибавка, сбн, " +
+                        "прибавка (конец) — всего 16. Каждый круг на 4 петли длиннее предыдущего: от 12 до $n, как в таблице ниже.",
                     listOf("cs_oval", "ch", "sc", "inc"),
                 ),
             )
             if (p.footRows > 0) {
                 add(
                     Step(
-                        "Стопа: круги $footStart–$footEnd",
-                        "${rowsWord(p.footRows)} по сбн в каждую петлю, ${stitchesWord(n)} в круге.",
+                        "Стопа: ${(roundsRange(footStart, footEnd))}",
+                        "${roundsWord(p.footRows)} по сбн в каждую петлю, ${stitchesWord(n)} в круге.",
                         listOf("sc"),
                     ),
                 )
@@ -221,16 +229,17 @@ object CrochetSocks : Pattern {
             add(
                 Step(
                     "Окошко для пятки: круг ${p.holeRound}",
-                    "Это одна половина круга на пятку. Свяжите $half сбн (верх стопы — они остаются), затем $half в. п. " +
-                        "и пропустите $half петель предыдущего круга (низ стопы). Получилось $half сбн и $half в. п.",
+                    "Это одна половина круга на пятку. Свяжите $half сбн от маркера до противоположного бокового края стопы " +
+                        "(это верх стопы, эти петли остаются), затем $half в. п. и пропустите $half петель предыдущего круга " +
+                        "(низ стопы, до маркера). В круге снова ${stitchesWord(n)}.",
                     listOf("cs_afterheel", "ch", "sc"),
                 ),
             )
             if (p.legPlainRows > 0) {
                 add(
                     Step(
-                        "Паголенок: круги ${p.legFirstRound}–$legEnd",
-                        "${rowsWord(p.legPlainRows)}: по сбн в каждую петлю, над окошком — в каждую воздушную петлю. " +
+                        "Паголенок: ${(roundsRange(p.legFirstRound, legEnd))}",
+                        "${roundsWord(p.legPlainRows)}: по сбн в каждую петлю, над окошком — в каждую воздушную петлю. " +
                             "В круге ${stitchesWord(n)}.",
                         listOf("sc"),
                     ),
@@ -238,19 +247,20 @@ object CrochetSocks : Pattern {
             }
             add(
                 Step(
-                    "Край: круги $cuffStart–${p.lastRound}",
-                    "${rowsWord(p.cuffRows)}: по сбн за заднюю стенку каждой петли, ${stitchesWord(n)} в круге. " +
+                    "Край: ${(roundsRange(cuffStart, p.lastRound))}",
+                    "${roundsWord(p.cuffRows)}: по сбн за заднюю стенку каждой петли, ${stitchesWord(n)} в круге. " +
                         "Закончите соединительным столбиком и спрячьте нить.",
                     listOf("cs_blo", "sc", "slst", "ends"),
                 ),
             )
             add(
                 Step(
-                    "Пятка: ${rowsWord(p.heelRows)}",
+                    "Пятка: ${roundsWord(p.heelRows)}",
                     "Вставьте крючок в угол окошка и закрепите нить. Круг 1: ${stitchesWord(p.heelStitches)} — " +
-                        "по 1 сбн в угловое место, по $half сбн в каждую воздушную петлю цепочки, ещё 1 в другой угол " +
-                        "и по $half сбн в пропущенные петли внизу. " +
-                        (if (p.heelTipRows > 0) "Круги 2–${p.heelRows}: убавки в двух углах по таблице пятки. " else "") +
+                        "1 сбн в боковой угол окошка (здесь начало круга, поставьте маркер), затем по сбн в каждую из $half " +
+                        "воздушных петель цепочки (в свободные петли с обратной стороны цепочки), 1 сбн в другой боковой угол " +
+                        "и по сбн в каждую из $half пропущенных петель внизу. " +
+                        (if (p.heelTipRows > 0) "${cap(roundsRange(2, p.heelRows))}: убавки в двух углах (это боковые углы, где стоят первые сбн круга 1) по таблице пятки. " else "") +
                         "Последние ${stitchesWord(p.heelFinalStitches)} стяните хвостом нити и спрячьте.",
                     listOf("cs_afterheel", "sc", "dec", "gather"),
                 ),
@@ -258,7 +268,7 @@ object CrochetSocks : Pattern {
         }
 
         val toeTable = RowTable(
-            "Мысок", "Круг 1 — 12 петель по цепочке; дальше по 4 прибавки.",
+            "Мысок", "Круг 1 — 12 петель вокруг цепочки; дальше по 4 прибавки.",
             listOf("Круг", "Петель"),
             toeStitches(p).mapIndexed { i, st -> TableRow(listOf("${i + 1}", "$st"), highlight = false, row = i + 1) },
         )
@@ -307,13 +317,16 @@ object CrochetSocks : Pattern {
             listOf(Dim("глубина ${fmtCm(heelCm)}", 0.0, heelCm, Axis.HEIGHT), Dim("ширина ${fmtCm(hw)}", 0.0, hw, Axis.WIDTH)),
         )
         return PatternResult(
-            headline = "Свяжите 6 в. п. и начните мысок",
-            summary = "${stitchesWord(n)} в круге, ${rowsWord(p.lastRound)} (${fmtCm(total)} см) и пятка из ${rowsWord(p.heelRows)}",
+            headline = "Свяжите 5 в. п. и начните мысок",
+            summary = "${stitchesWord(n)} в круге, ${roundsWord(p.lastRound)} (${fmtCm(total)} см) и пятка из ${roundsWord(p.heelRows)}",
             steps = steps,
             schematics = listOf(sock, heel),
             tables = tables,
             fabricAreaCm2 = area,
-            notes = listOf("Мысок прибавляется до $n петель, дальше обхват не меняется."),
+            notes = listOfNotNull(
+                "Мысок прибавляется до $n петель, дальше обхват не меняется.",
+                oversizeNote(n, p.targetStitches, "носок"),
+            ),
         )
     }
 }

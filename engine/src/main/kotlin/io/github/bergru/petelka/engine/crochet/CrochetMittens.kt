@@ -24,8 +24,8 @@ import io.github.bergru.petelka.engine.Values
 import io.github.bergru.petelka.engine.knit.HAND_SIZES
 import io.github.bergru.petelka.engine.fmtCm
 import io.github.bergru.petelka.engine.invalid
+import io.github.bergru.petelka.engine.plural
 import io.github.bergru.petelka.engine.rect
-import io.github.bergru.petelka.engine.rowsWord
 import io.github.bergru.petelka.engine.stitchesWord
 import kotlin.math.roundToInt
 
@@ -65,6 +65,25 @@ internal fun taperTable(title: String, note: String?, taper: Taper, firstRow: In
         TableRow(listOf("${firstRow + i}", taper.describe(r), "${r.after}"), highlight = r.decreasing, row = firstRow + i)
     },
 )
+
+/** «5 кругов»: в вязании по кругу считаем круги, а не ряды. */
+internal fun roundsWord(n: Int) = "$n ${plural(n, "круг", "круга", "кругов")}"
+
+/** «круг 7» или «круги 3–9». */
+internal fun roundsRange(from: Int, to: Int) = if (from == to) "круг $from" else "круги $from–$to"
+
+internal fun cap(text: String) = text.replaceFirstChar { it.uppercase() }
+
+/** Меньше 16 петель в круге не бывает; если из-за этого изделие больше мерки на четверть и более — предупредить. */
+internal fun oversizeNote(stitches: Int, targetStitches: Double, what: String): String? {
+    val ratio = stitches / targetStitches
+    if (ratio < 1.25) return null
+    val pct = ((ratio - 1) * 100).roundToInt()
+    return "Из-за минимума в $MIN_ROUND_STITCHES петель в круге $what выйдет больше мерки примерно на $pct %. " +
+        "Возьмите более тонкую пряжу и крючок поменьше — тогда петель на мерку будет больше."
+}
+
+internal const val MIN_ROUND_STITCHES = 16
 
 /** Площадь по кругам: каждая петля занимает 1/(петель в см) × 1/(кругов в см). */
 internal fun areaOfRounds(stitches: List<Int>, stPerCm: Double, rowsPerCm: Double): Double =
@@ -110,6 +129,10 @@ data class CrochetMittenPlan(
     val holeChain: Int,
     /** Сколько сбн вязать в круге отверстия до цепочки. */
     val holeShift: Int,
+    /** Для зеркальной варежки: сколько сбн до цепочки, чтобы отверстие было у другого края того же слоя. */
+    val mirrorShift: Int,
+    /** Сколько петель в круге дала бы мерка (до округления и минимума). */
+    val targetStitches: Double,
     /** Круги ладони выше отверстия до кончика. */
     val plainRows: Int,
     val firstTipRound: Int,
@@ -142,7 +165,7 @@ object CrochetMittens : Pattern {
 
     /** Палец вяжется чуть уже мерки, чтобы не болтался. */
     private const val THUMB_EASE = -0.10
-    private const val MIN_STITCHES = 16
+    private const val MIN_STITCHES = MIN_ROUND_STITCHES
     private const val MIN_HOLE = 3
     private const val HOLE_SHIFT = 2
 
@@ -216,7 +239,8 @@ object CrochetMittens : Pattern {
         val handCm = v.num(HAND)
 
         // Обхват в петлях: мерка с запасом, кратно 4 (убавки на кончике — в двух углах по 2).
-        val n = maxOf(MIN_STITCHES, ((v.num(PALM) * (1 + fit.ease) * s) / 4).roundToInt() * 4)
+        val target = v.num(PALM) * (1 + fit.ease) * s
+        val n = maxOf(MIN_STITCHES, (target / 4).roundToInt() * 4)
         val circ = n / s
 
         // Вокруг отверстия набирается 2h + 2 петли: h по цепочке, h с низа, по 1 с боков.
@@ -239,8 +263,8 @@ object CrochetMittens : Pattern {
         if (plainRows < 1) {
             return invalid(
                 GENERAL_ERROR,
-                "Ладонь слишком короткая: до развилки ${rowsWord(palmRows)}, отверстие — 1 круг, кончик — " +
-                    "${rowsWord(tip.rows)}, а вся ладонь — только ${rowsWord(handRows)} (${fmtCm(handCm)} см). " +
+                "Ладонь слишком короткая: до развилки ${roundsWord(palmRows)}, отверстие — 1 круг, кончик — " +
+                    "${roundsWord(tip.rows)}, а вся ладонь — только ${roundsWord(handRows)} (${fmtCm(handCm)} см). " +
                     "Увеличьте длину ладони или уменьшите расстояние от запястья до большого пальца.",
             )
         }
@@ -249,7 +273,7 @@ object CrochetMittens : Pattern {
         val thumbRows = maxOf(1 + thumbTip.rows, g.rowsFor(v.num(THUMB_LEN)))
         val plan = CrochetMittenPlan(
             stitches = n, circumferenceCm = circ, cuffRows = cuffRows, palmRows = palmRows,
-            holeRound = holeRound, holeChain = h, holeShift = HOLE_SHIFT, plainRows = plainRows,
+            holeRound = holeRound, holeChain = h, holeShift = HOLE_SHIFT, mirrorShift = n / 2 - HOLE_SHIFT - h, targetStitches = target, plainRows = plainRows,
             firstTipRound = holeRound + plainRows + 1, lastRound = cuffRows + handRows,
             tipRows = tip.rows, tipFinalStitches = tip.finalStitches,
             thumbStitches = t, thumbPlainRows = thumbRows - 1 - thumbTip.rows, thumbTipRows = thumbTip.rows,
@@ -284,7 +308,7 @@ object CrochetMittens : Pattern {
         val palmEnd = p.cuffRows + p.palmRows
         val plainStart = p.holeRound + 1
         val plainEnd = p.firstTipRound - 1
-        val mirrorShift = n / 2 + p.holeShift
+        val mirrorShift = p.mirrorShift
         val steps = listOf(
             Step(
                 "Перед началом",
@@ -294,48 +318,51 @@ object CrochetMittens : Pattern {
                 listOf("gauge", "sc", "spiral", "marker"),
             ),
             Step(
-                "Манжета: круги 1–$cuffEnd",
+                "Манжета: ${(roundsRange(1, cuffEnd))}",
                 "Свяжите $n в. п. и замкните их в кольцо соединительным столбиком, не перекрутив цепочку. " +
-                    "Круги 1–$cuffEnd (${rowsWord(cuffEnd)}): по одному сбн в каждую петлю, ${stitchesWord(n)} в круге. " +
+                    "${cap(roundsRange(1, cuffEnd))}: по одному сбн в каждую петлю, ${stitchesWord(n)} в круге. " +
                     "Если запястье заметно уже ладони, манжету вяжите крючком на размер меньше.",
                 listOf("ch", "slst", "sc", "spiral"),
             ),
             Step(
-                "Ладонь до отверстия: круги ${cuffEnd + 1}–$palmEnd",
-                "${rowsWord(p.palmRows)} по сбн в каждую петлю, ${stitchesWord(n)} в круге.",
+                "Ладонь до отверстия: ${(roundsRange(cuffEnd + 1, palmEnd))}",
+                "${roundsWord(p.palmRows)} по сбн в каждую петлю, ${stitchesWord(n)} в круге.",
                 listOf("sc"),
             ),
             Step(
                 "Отверстие под палец: круг ${p.holeRound}",
                 "Свяжите ${p.holeShift} сбн, затем $h в. п., пропустите $h петель предыдущего круга " +
                     "и вяжите сбн в каждую следующую петлю до конца круга (${n - p.holeShift - h} сбн). " +
-                    "В круге снова ${stitchesWord(n)}. Для второй варежки отверстие делайте с другой стороны: " +
-                    "свяжите $mirrorShift сбн вместо ${p.holeShift}, дальше так же.",
+                    "В круге снова ${stitchesWord(n)}. Для второй варежки (на другую руку) отверстие делайте " +
+                    "у противоположного края того же слоя: свяжите $mirrorShift сбн вместо ${p.holeShift}, затем " +
+                    "$h в. п., пропустите $h петель и вяжите сбн до конца круга (${n - mirrorShift - h} сбн).",
                 listOf("cm_thumb_hole", "ch", "sc"),
             ),
             Step(
-                "Ладонь выше отверстия: круги $plainStart–$plainEnd",
-                "${rowsWord(p.plainRows)}: по сбн в каждую петлю, а над отверстием — в каждую воздушную петлю " +
+                "Ладонь выше отверстия: ${(roundsRange(plainStart, plainEnd))}",
+                "${roundsWord(p.plainRows)}: по сбн в каждую петлю, а над отверстием — в каждую воздушную петлю " +
                     "цепочки. Петель в круге по-прежнему $n.",
                 listOf("sc"),
             ),
             Step(
-                "Кончик: круги ${p.firstTipRound}–${p.lastRound}",
-                "${rowsWord(p.tipRows)} с убавками в двух углах (в начале круга и ровно напротив): по 2 убавки подряд, " +
+                "Кончик: ${(roundsRange(p.firstTipRound, p.lastRound))}",
+                "${roundsWord(p.tipRows)} с убавками в двух углах (в начале круга и ровно напротив): по 2 убавки подряд, " +
                     "между углами — сбн. Что вязать в каждом круге — в таблице ниже, в конце останется " +
                     "${stitchesWord(p.tipFinalStitches)}. Оборвите нить, оставив хвост 15 см, протяните его через " +
                     "последние петли, затяните и спрячьте.",
                 listOf("cm_tip_dec", "dec", "gather", "ends"),
             ),
             Step(
-                "Большой палец: ${rowsWord(p.thumbRows)}",
-                "Вставьте крючок в угол отверстия и закрепите нить. Круг 1: ${stitchesWord(t)} — по сбн в каждую " +
-                    "воздушную петлю цепочки ($h), по 1 сбн в боковые углы и по сбн в каждую пропущенную петлю " +
-                    "с другой стороны ($h). " +
-                    (if (p.thumbPlainRows > 0) "Круги 2–${1 + p.thumbPlainRows}: сбн в каждую петлю. " else "") +
-                    (if (p.thumbTipRows > 0) "Круги ${2 + p.thumbPlainRows}–${p.thumbRows}: кончик с убавками по таблице пальца. " else "") +
+                "Большой палец: ${roundsWord(p.thumbRows)}",
+                "Вставьте крючок в угол отверстия и закрепите нить. Круг 1: ${stitchesWord(t)}. Сначала 1 сбн в боковой " +
+                    "угол отверстия — здесь начало круга, поставьте маркер. Затем по сбн в каждую из $h воздушных петель " +
+                    "цепочки (в свободные петли с обратной стороны цепочки), 1 сбн в другой боковой угол и по сбн " +
+                    "в каждую из $h пропущенных петель с другой стороны отверстия. Два боковых угла — это те самые " +
+                    "два угла, где потом идут убавки. " +
+                    (if (p.thumbPlainRows > 0) "${cap(roundsRange(2, 1 + p.thumbPlainRows))}: сбн в каждую петлю. " else "") +
+                    (if (p.thumbTipRows > 0) "${cap(roundsRange(2 + p.thumbPlainRows, p.thumbRows))}: кончик: в каждом из двух углов по 2 убавки подряд, как в таблице пальца. " else "") +
                     "Последние ${stitchesWord(p.thumbFinalStitches)} стяните хвостом нити.",
-                listOf("cm_thumb_pick", "sc", "gather"),
+                listOf("cm_thumb_pick", "sc", "dec", "cm_tip_dec", "marker", "gather"),
             ),
             Step(
                 "Вторая варежка и отделка",
@@ -389,12 +416,13 @@ object CrochetMittens : Pattern {
 
         val notes = buildList {
             add("Отверстие под палец — $h в. п., вокруг него набирается ${stitchesWord(t)}.")
+            oversizeNote(n, p.targetStitches, "варежка")?.let { add(it) }
             if (n / 2 - h < 10) add("Отверстие занимает большую часть ладони — примерьте варежку до кончика.")
         }
         return PatternResult(
             headline = "Свяжите $n в. п. и замкните в кольцо",
-            summary = "${stitchesWord(n)} в круге, ${rowsWord(p.lastRound)} (${fmtCm(total)} см); " +
-                "палец — ${stitchesWord(t)} и ${rowsWord(p.thumbRows)}",
+            summary = "${stitchesWord(n)} в круге, ${roundsWord(p.lastRound)} (${fmtCm(total)} см); " +
+                "палец — ${stitchesWord(t)} и ${roundsWord(p.thumbRows)}",
             steps = steps,
             schematics = listOf(mitten, thumb),
             tables = tables,

@@ -39,7 +39,11 @@ class CrochetMittensTest {
         assertTrue(p.plainRows >= 1 && p.thumbPlainRows >= 0)
         // в каждом круге убавок: 2 угла × (4 петли в убавках + сбн между ними) = петель до круга
         c.tip.rounds.filter { it.decreasing }.forEach { assertEquals(it.before, 2 * (4 + it.plain)) }
+        // зеркальная варежка: отверстия у противоположных краёв одного слоя
+        assertEquals(p.stitches / 2 - p.holeChain, p.holeShift + p.mirrorShift, "сбн до цепочки у пары")
+        assertTrue(p.mirrorShift >= p.holeShift, "зеркальное отверстие не пересекает угол")
         val r = CrochetMittens.result(c)
+        assertTrue(r.steps.none { "рядов" in it.text || "ряд " in it.text }, "в круговом вязании — круги")
         r.steps.flatMap { it.terms }.forEach { assertTrue(Glossary[it] != null, "термин $it") }
     }
 
@@ -125,5 +129,26 @@ class CrochetMittensTest {
     fun `ошибки ввода привязаны к полям`() {
         val r = CrochetMittens.calculate(CrochetMittens.example + (CrochetMittens.PALM to "99") + (CrochetMittens.CUFF to ""))
         assertTrue(r is Calc.Invalid && CrochetMittens.PALM in r.errors && CrochetMittens.CUFF in r.errors)
+    }
+
+    @Test
+    fun `зеркальная варежка считается как вручную`() {
+        // n = 48, h = 5, сдвиг 2: у второй варежки 48/2 − 2 − 5 = 17 сбн до цепочки; вместе 2 + 17 = 19 = 24 − 5
+        val p = calc().plan
+        assertEquals(17, p.mirrorShift)
+        assertEquals(24 - 5, p.holeShift + p.mirrorShift)
+    }
+
+    @Test
+    fun `слишком мелкая мерка при толстой пряже — предупреждение`() {
+        // 5 п/10 см = 0,5 п/см; ладонь 10 см × 1,05 × 0,5 = 5 петель, а минимум 16
+        val c = calc(
+            Inputs.STITCHES to "5", Inputs.ROWS to "6", CrochetMittens.PALM to "10", CrochetMittens.HAND to "14",
+            CrochetMittens.THUMB_BASE to "3", CrochetMittens.THUMB_LEN to "4", CrochetMittens.THUMB_CIRC to "4",
+            CrochetMittens.CUFF to "2",
+        )
+        assertEquals(16, c.plan.stitches)
+        assertTrue(CrochetMittens.result(c).notes.any { "тонкую пряжу" in it })
+        assertTrue(CrochetMittens.result(calc()).notes.none { "тонкую пряжу" in it })
     }
 }

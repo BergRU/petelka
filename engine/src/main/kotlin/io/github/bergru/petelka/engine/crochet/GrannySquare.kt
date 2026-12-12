@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.bergru.petelka.engine.crochet
 
+import io.github.bergru.petelka.engine.roundsWord
 import io.github.bergru.petelka.engine.Axis
 import io.github.bergru.petelka.engine.Calc
 import io.github.bergru.petelka.engine.ChoiceInput
@@ -174,7 +175,6 @@ object GrannySquare : Pattern {
     }
 
     private fun squaresWord(n: Int) = "$n ${plural(n, "квадрат", "квадрата", "квадратов")}"
-    private fun roundsWord(n: Int) = "$n ${plural(n, "круг", "круга", "кругов")}"
 
     override fun compute(v: Values): Calc<PatternResult> {
         val plan = when (val p = plan(v)) {

@@ -58,6 +58,7 @@ fun plural(n: Int, one: String, few: String, many: String): String {
 
 fun stitchesWord(n: Int) = "$n ${plural(n, "петля", "петли", "петель")}"
 fun rowsWord(n: Int) = "$n ${plural(n, "ряд", "ряда", "рядов")}"
+fun roundsWord(n: Int) = "$n ${plural(n, "круг", "круга", "кругов")}"
 
 /** Разбор числа из поля ввода: принимает и запятую, и точку. Пустое или мусор — null. */
 fun parseNumber(text: String): Double? =

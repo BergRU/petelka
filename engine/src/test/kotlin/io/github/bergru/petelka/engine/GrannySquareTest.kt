@@ -104,4 +104,23 @@ class GrannySquareTest {
         assertTrue(w.isVisible(bl, GrannySquare.inputs))
         assertEquals(setOf("bw", "bl"), (GrannySquare.calculate(bl) as Calc.Invalid).errors.keys)
     }
+
+    @Test
+    fun `заметка если сторона квадрата отличается от заданной`() {
+        // образец 8 см -> круг 4 см; квадрат 15 см = 3,75 -> 4 круга = 16 см
+        val r = ok("mode" to "square", "size" to "15", "sample" to "8")
+        assertTrue(r.notes.any { "целыми" in it && "16" in it }, r.notes.toString())
+        val exact = ok("mode" to "square", "size" to "15", "sample" to "5")
+        assertTrue(exact.notes.none { "целыми" in it })
+    }
+
+    @Test
+    fun `круг 3 без примера про круг 4 и подъём объяснён`() {
+        // образец 10 см -> круг 5 см; квадрат 15 см = 3 круга
+        val r = ok("mode" to "square", "size" to "15", "sample" to "10")
+        val s = r.steps.first { it.title == "Круг 3" }
+        assertTrue("3 в. п. подъёма" in s.text && "сс в 3-ю" in s.text.replace("сс в 3-ю в. п.", "сс в 3-ю"))
+        assertTrue(r.steps.none { "круге 4" in it.text })
+        assertTrue(r.steps.first { it.title == "Круг 2 — углы" }.text.contains("ссн и в арку из 2 в. п."))
+    }
 }

@@ -26,6 +26,24 @@ rsync -a --delete \
 cd "$WORK"
 chmod +x gradlew
 
+# Не больше PETELKA_BUILD_SLOTS сборок одновременно (по умолчанию 3): память WSL ограничена,
+# а над проектом могут работать сразу несколько помощников. Слот освобождается при выходе.
+SLOTS="${PETELKA_BUILD_SLOTS:-3}"
+acquire_slot() {
+  local waited=0
+  while true; do
+    for i in $(seq 1 "$SLOTS"); do
+      exec {LOCKFD}>"/tmp/petelka-build-slot-$i.lock"
+      if flock -n "$LOCKFD"; then return 0; fi
+      exec {LOCKFD}>&-
+    done
+    [ "$waited" = 0 ] && echo "жду свободного слота сборки ($SLOTS заняты)…"
+    waited=1
+    sleep 5
+  done
+}
+acquire_slot
+
 if [ "$TASK" = "test" ]; then
   ./gradlew --console=plain $GFLAGS :engine:test
   exit 0

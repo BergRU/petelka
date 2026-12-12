@@ -17,6 +17,8 @@ import io.github.bergru.petelka.engine.knit.SCARF_TERMS
 import io.github.bergru.petelka.engine.knit.SET_IN_TERMS
 import io.github.bergru.petelka.engine.knit.SOCK_TERMS
 import io.github.bergru.petelka.engine.knit.YOKE_TERMS
+import io.github.bergru.petelka.engine.yarn.YARN_TERMS
+import io.github.bergru.petelka.engine.chart.CHART_TERMS
 
 /** Термин словаря: короткое имя и объяснение для того, кто вяжет впервые. */
 data class Term(val key: String, val title: String, val text: String)
@@ -257,9 +259,3 @@ internal val CROCHET_TERMS: List<Term> = listOf(
             "столбиком ряда."
     ),
 )
-
-/** Термины расчёта пряжи (заполняет поток «проекты и пряжа»). */
-internal val YARN_TERMS: List<Term> = emptyList()
-
-/** Термины схем-сеток (заполняет поток «редактор сеток»). */
-internal val CHART_TERMS: List<Term> = emptyList()

@@ -80,8 +80,8 @@ class GrannySquareTest {
     fun `ошибки ввода`() {
         assertTrue("size" in err("size" to "70"))
         assertTrue("sample" in err("sample" to ""))
-        assertTrue("bw" in err("bw" to "0"))
-        assertTrue("bl" in err("bl" to "0"))
+        assertTrue("bw" in err("bw" to "5"))
+        assertTrue("bl" in err("bl" to ""))
         assertTrue(GENERAL_ERROR in err("size" to "60", "sample" to "10", "bw" to "40", "bl" to "40"), "квадрат больше пледа")
         assertTrue(GENERAL_ERROR in err("size" to "5", "sample" to "3", "bw" to "400", "bl" to "400"), "слишком много квадратов")
     }
@@ -92,5 +92,16 @@ class GrannySquareTest {
         assertTrue(r.steps.any { it.title == "Смена цвета" })
         assertTrue(r.steps.any { it.title == "Как соединять" && "иглой" in it.text })
         assertTrue(r.steps.any { it.title == "Обвязка края" })
+    }
+
+    @Test
+    fun `ширина и длина пледа скрыты в режиме квадрата`() {
+        val sq = GrannySquare.defaults() + mapOf("mode" to "square", "size" to "15", "sample" to "5")
+        val w = GrannySquare.inputs.first { it.id == "bw" }
+        assertTrue(!w.isVisible(sq, GrannySquare.inputs))
+        assertTrue(GrannySquare.calculate(sq) is Calc.Ok, "без ширины и длины квадрат считается")
+        val bl = sq + ("mode" to "blanket")
+        assertTrue(w.isVisible(bl, GrannySquare.inputs))
+        assertEquals(setOf("bw", "bl"), (GrannySquare.calculate(bl) as Calc.Invalid).errors.keys)
     }
 }

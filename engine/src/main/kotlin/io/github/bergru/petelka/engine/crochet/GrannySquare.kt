@@ -16,6 +16,7 @@ import io.github.bergru.petelka.engine.Preset
 import io.github.bergru.petelka.engine.Region
 import io.github.bergru.petelka.engine.RowTable
 import io.github.bergru.petelka.engine.Schematic
+import io.github.bergru.petelka.engine.ShowIf
 import io.github.bergru.petelka.engine.Step
 import io.github.bergru.petelka.engine.TableRow
 import io.github.bergru.petelka.engine.Term
@@ -90,15 +91,16 @@ object GrannySquare : Pattern {
             terms = listOf("gauge", "granny_group", "granny_corner"),
         ),
         NumberInput(
-            WIDTH, "Плед", "Ширина пледа", "см", 0.0..400.0,
-            missing = "Введите ширину пледа. Если вяжете один квадрат, поставьте 0.",
-            outOfRange = "Ширина пледа — до 400 см. Для одного квадрата поставьте 0.",
-            hint = "Только для пледа. Если вяжете один квадрат, оставьте 0.",
+            WIDTH, "Плед", "Ширина пледа", "см", 10.0..400.0,
+            missing = "Введите ширину пледа.",
+            outOfRange = "Ширина пледа — от 10 до 400 см.",
+            showIf = ShowIf(MODE, MODE_BLANKET),
         ),
         NumberInput(
-            LENGTH, "Плед", "Длина пледа", "см", 0.0..400.0,
-            missing = "Введите длину пледа. Если вяжете один квадрат, поставьте 0.",
-            outOfRange = "Длина пледа — до 400 см. Для одного квадрата поставьте 0.",
+            LENGTH, "Плед", "Длина пледа", "см", 10.0..400.0,
+            missing = "Введите длину пледа.",
+            outOfRange = "Длина пледа — от 10 до 400 см.",
+            showIf = ShowIf(MODE, MODE_BLANKET),
         ),
         ChoiceInput(
             COLORS, "Цвет и соединение", "Смена цвета",
@@ -110,7 +112,7 @@ object GrannySquare : Pattern {
             "one", terms = listOf("granny_color"),
         ),
         ChoiceInput(
-            JOIN, "Цвет и соединение", "Как соединять квадраты (для пледа)",
+            JOIN, "Цвет и соединение", "Как соединять квадраты ",
             listOf(
                 Option("slst", "Соед. столбиками"),
                 Option("sc", "Столбиками без накида"),
@@ -127,7 +129,7 @@ object GrannySquare : Pattern {
 
     override val presetsLabel = "Подставить размер"
     override val presets = listOf(
-        Preset("Квадрат 15 см", mapOf(MODE to MODE_SQUARE, SIZE to "15", WIDTH to "0", LENGTH to "0")),
+        Preset("Квадрат 15 см", mapOf(MODE to MODE_SQUARE, SIZE to "15")),
         Preset("Плед 100×140", mapOf(MODE to MODE_BLANKET, SIZE to "15", WIDTH to "100", LENGTH to "140")),
     )
 
@@ -160,8 +162,6 @@ object GrannySquare : Pattern {
         if (!blanket) return Calc.Ok(GrannyPlan(n, side, list, null))
         val w = v.num(WIDTH)
         val l = v.num(LENGTH)
-        if (w < 1.0) return invalid(WIDTH, "Для пледа введите ширину в сантиметрах.")
-        if (l < 1.0) return invalid(LENGTH, "Для пледа введите длину в сантиметрах.")
         if (side > minOf(w, l) * (1 + SHORT_TOLERANCE)) {
             return invalid(GENERAL_ERROR, "Квадрат со стороной ${fmtCm(side)} см больше пледа ${fmtCm(w)}×${fmtCm(l)} см. Уменьшите квадрат или увеличьте плед.")
         }

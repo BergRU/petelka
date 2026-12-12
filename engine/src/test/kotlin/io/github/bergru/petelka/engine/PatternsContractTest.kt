@@ -41,8 +41,14 @@ class PatternsContractTest {
     fun `пример каждого изделия считается и результат цельный`() {
         for (p in ready) {
             assertTrue(p.example.isNotEmpty(), "${p.id}: нет примера")
-            p.inputs.filterIsInstance<NumberInput>().forEach {
+            val shown = p.defaults() + p.example
+            p.inputs.filterIsInstance<NumberInput>().filter { it.isVisible(shown, p.inputs) }.forEach {
                 assertTrue(it.id in p.example, "${p.id}: в примере нет поля ${it.id}")
+            }
+            p.inputs.mapNotNull { it.showIf }.forEach { c ->
+                val choice = p.inputs.firstOrNull { it.id == c.choiceId } as? ChoiceInput
+                assertTrue(choice != null, "${p.id}: showIf ссылается на неизвестный выбор ${c.choiceId}")
+                c.values.forEach { v -> assertTrue(choice!!.options.any { it.id == v }, "${p.id}: showIf — нет варианта $v") }
             }
             val r = when (val c = p.calculate(p.example)) {
                 is Calc.Ok -> c.value

@@ -25,6 +25,7 @@ import io.github.bergru.petelka.engine.Term
 import io.github.bergru.petelka.engine.Values
 import io.github.bergru.petelka.engine.fmtCm
 import io.github.bergru.petelka.engine.invalid
+import io.github.bergru.petelka.engine.plural
 import io.github.bergru.petelka.engine.rect
 import io.github.bergru.petelka.engine.rowsWord
 import io.github.bergru.petelka.engine.splitEvenly
@@ -49,13 +50,16 @@ import kotlin.math.roundToInt
  * убавляют по петле с каждого края через ряд. Всего с каждого края уходит A = B + D петель,
  * и A = (ширина детали − ширина плеч) / 2, то есть после проймы остаётся ровно ширина плеч.
  * Длина линии проймы одной детали (см), по ломаной краю:
- *     L = B/п + 2/р + D·√((1/п)² + (2/р)²) + (H − 2 − 2D)/р,
- * где п и р — петель и рядов в 1 см, H — число рядов проймы. Вся пройма по кругу = спинка + перед = 2L.
+ *     L = B/п + 2/р + D·√((1/п)² + (2/р)²) + (H − 2m − 2 − 2D)/р,
+ * где п и р — петель и рядов в 1 см, H — число рядов проймы, m — число ступеней скоса плеча (линия проймы кончается
+ * во внешнем углу плеча, скос к ней не относится). Вся пройма по кругу = спинка + перед = 2L.
  *
  * Окат рукава строится так, чтобы линия оката (две стороны + закрытая верхушка) равнялась 2L плюс небольшой
  * запас на посадку CAP_EASE_CM. Верх оката начинается с такой же «полочки» из B петель, затем идут убавки трёх видов:
  *   «1 через ряд» (шаг 2 ряда), «1 через 3 ряда»-подобные «1 каждые 4 ряда» (пологий участок) и
- *   «по 2 петли» в начале каждого ряда (крутой участок у верхушки). Их число подбирается перебором так, чтобы длина
+ *   «по 2 петли» в начале каждого ряда (крутые участки у подмышки и у верхушки, как в классическом окате).
+ * Длина рукава — от манжеты до подмышки (начала оката); окат добавляется сверху. Высота оката при близкой длине
+ * линии берётся ближайшей к 2/3 глубины проймы. Их число подбирается перебором так, чтобы длина
  *   линии оката была как можно ближе к цели; высота оката получается следствием, а не задаётся.
  * Тот же приём описан в любых учебниках по конструированию трикотажа; цифры и тексты здесь свои.
  */
@@ -172,6 +176,9 @@ object SetInSweater : Pattern {
 
     /** Высота скоса плеча, см. */
     private const val SLOPE_CM = 2.5
+
+    /** Классическая высота оката: доля глубины проймы. */
+    private const val CAP_HEIGHT_SHARE = 0.67
 
     /** Глубина выреза спинки, см. */
     private const val BACK_NECK_CM = 2.5
@@ -308,7 +315,7 @@ object SetInSweater : Pattern {
         if (armR < 12) {
             return invalid(
                 SweaterFields.ARMHOLE,
-                "При такой плотности пройма выходит всего в $armR ${if (armR % 10 in 2..4) "ряда" else "рядов"} — это слишком мало для убавок. " +
+                "При такой плотности пройма выходит всего в ${rowsWord(armR)} — это слишком мало для убавок. " +
                     "Увеличьте глубину проймы.",
             )
         }
@@ -338,14 +345,15 @@ object SetInSweater : Pattern {
             )
         }
         val armDecRows = List(d) { armStart + 2 + 2 * it }
-        val armEdge = b / sc + 2 / rc + d * hypot(1 / sc, 2 / rc) + (armR - 2 - 2 * d) / rc
+        // Линия проймы кончается во внешнем углу плеча: скос плеча (2m рядов) к проймовому шву не относится.
+        val armEdge = b / sc + 2 / rc + d * hypot(1 / sc, 2 / rc) + (armR - 2 * m - 2 - 2 * d) / rc
 
         // Горловина переда.
         val nd = evenNear(i.neckDepthCm * rc)
-        if (nd < 6 || nd > armR - 4) {
+        if (nd < 8 || nd > armR - 4) {
             return invalid(
                 NECK_DEPTH,
-                if (nd < 6) "Горловина получается всего в $nd р. — это слишком мелко для убавок. Увеличьте глубину."
+                if (nd < 8) "Горловина получается всего в ${rowsWord(nd)} — это слишком мелко для убавок. Увеличьте глубину."
                 else "Горловина переда (${fmtCm(i.neckDepthCm)} см) почти такая же глубокая, как пройма (${fmtCm(i.armholeCm)} см). " +
                     "Сделайте горловину мельче.",
             )
@@ -355,7 +363,7 @@ object SetInSweater : Pattern {
         val front = NeckPlan(frontStart, nd, k - 2 * dnF, dnF, List(dnF) { frontStart + 2 + 2 * it })
 
         // Горловина спинки: неглубокая.
-        val nb = max(6, evenNear(BACK_NECK_CM * rc))
+        val nb = max(8, evenNear(BACK_NECK_CM * rc))
         val db = if (k >= 9) 2 else 1
         val backStart = total - nb + 1
         val back = NeckPlan(backStart, nb, k - 2 * db, db, List(db) { backStart + 2 + 2 * it })
@@ -382,9 +390,12 @@ object SetInSweater : Pattern {
     }
 
     private fun capKinds(n2: Int, n4: Int, n22: Int): List<CapKind> {
+        // Классический порядок: у подмышки и у верхушки круче (по 2 петли), посередине положе.
         val first = (n2 + 1) / 2
-        return List(first) { CapKind.ONE_EVERY_2 } + List(n4) { CapKind.ONE_EVERY_4 } +
-            List(n2 - first) { CapKind.ONE_EVERY_2 } + List(n22) { CapKind.TWO_EVERY_2 }
+        val twoStart = (n22 + 1) / 2
+        return List(twoStart) { CapKind.TWO_EVERY_2 } + List(first) { CapKind.ONE_EVERY_2 } +
+            List(n4) { CapKind.ONE_EVERY_4 } + List(n2 - first) { CapKind.ONE_EVERY_2 } +
+            List(n22 - twoStart) { CapKind.TWO_EVERY_2 }
     }
 
     private fun sleevePlan(i: SetInInput, body: BodyPlan): Calc<SleevePlan> {
@@ -421,15 +432,21 @@ object SetInSweater : Pattern {
         }
 
         val target = 2 * body.armholeEdgeCm + CAP_EASE_CM
-        var best: Triple<Double, List<CapKind>, Double>? = null // ошибка, виды, длина
+        // Высота оката в классике около 2/3 глубины проймы; при близкой длине линии берём ближайшую к ней высоту.
+        val ideal = CAP_HEIGHT_SHARE * body.armRows / rc
+        data class Cand(val err: Double, val kinds: List<CapKind>, val line: Double, val hcErr: Double)
+        val cands = ArrayList<Cand>()
         for (n22 in 0..dc / 2) for (n4 in 0..(dc - 2 * n22)) {
             val n2 = dc - 2 * n22 - n4
             val kinds = capKinds(n2, n4, n22)
             val line = 2 * capEdgeCm(shelf, kinds, sc, rc) + tp / sc
-            val err = abs(line - target)
-            if (best == null || err < best.first - 1e-9) best = Triple(err, kinds, line)
+            val rows = 2 + kinds.dropLast(1).sumOf { it.gap } + 2
+            cands += Cand(abs(line - target), kinds, line, abs(rows / rc - ideal))
         }
-        best!!
+        val tight = max(1.5, 0.03 * target)
+        val pool = cands.filter { it.err <= tight }
+        val pick = if (pool.isNotEmpty()) pool.minWith(compareBy<Cand>({ it.hcErr }, { it.err })) else cands.minBy { it.err }
+        val best = Triple(pick.err, pick.kinds, pick.line)
         val tolerance = max(3.0, 0.07 * target)
         if (best.first > tolerance) {
             return invalid(
@@ -446,14 +463,16 @@ object SetInSweater : Pattern {
         val capRows = rel.last() + 2
 
         val rr = evenNear(i.ribCm * rc)
-        val total = evenNear(i.sleeveCm * rc)
-        val capStart = total - capRows + 1
+        // Длина рукава — от манжеты до подмышки (начала оката); окат добавляется сверху.
+        val sleeveRows = evenNear(i.sleeveCm * rc)
+        val total = sleeveRows + capRows
+        val capStart = sleeveRows + 1
         val avail = (capStart - rr - 1) / 2
-        if (capStart <= rr + 1 || avail < incs) {
+        if (sleeveRows <= rr + 2 || avail < incs) {
             return invalid(
                 SweaterFields.SLEEVE,
-                "Рукав слишком короткий: манжета (${fmtCm(i.ribCm)} см) и окат (около ${fmtCm(capRows / rc)} см) " +
-                    "оставляют лишь ${max(0, avail)} р. с лицевой стороны, а нужно прибавить $incs раз с каждого края. " +
+                "Рукав слишком короткий: после манжеты (${fmtCm(i.ribCm)} см) остаётся лишь ${max(0, avail)} лицевых рядов, " +
+                    "а нужно прибавить $incs ${plural(incs, "раз", "раза", "раз")} с каждого края. " +
                     "Увеличьте длину рукава или уменьшите разницу между плечом и запястьем.",
             )
         }
@@ -688,17 +707,18 @@ object SetInSweater : Pattern {
         } else {
             val steps = b.slopeSteps
             val parts = b.slopeRows.mapIndexed { j, r ->
-                "в рядах $r и ${r + 1} закройте по ${steps[j]} п. в начале ряда у проймы (справа и слева)"
+                "в ряду $r закройте ${steps[j]} п. в начале ряда у правого плеча, в ряду ${r + 1} — ${steps[j]} п. в начале ряда у левого плеча"
             }
-            "Скос плеча: " + parts.joinToString("; ") + ". В ряду ${b.finalBindOffRow} закройте оставшиеся ${steps.last()} п. на каждом плече. " +
+            "Скос плеча (правое и левое — если смотреть на деталь с лицевой стороны): " + parts.joinToString("; ") +
+                ". В ряду ${b.finalBindOffRow} закройте оставшиеся ${steps.last()} п. на каждом плече. " +
                 "Так плечо получает скос высотой около ${cmR(2 * b.slopeRows.size)} см."
         }
 
         fun neckText(n: NeckPlan, name: String) =
             "Ряд ${n.startRow}: довяжите до середины, закройте ${n.centerBindOff} п. посередине (горловина $name), довяжите ряд. " +
-                "Дальше каждое плечо вяжите отдельным клубком. Убавляйте у горловины по 1 п. через ряд в рядах " +
-                "${n.decRows.first()}–${n.decRows.last()} (${n.decreases} ${if (n.decreases in 2..4) "раза" else "раз"} с каждой стороны, " +
-                "в лицевых рядах)."
+                "Дальше плечи вяжутся отдельными клубками: в каждом ряду сначала провяжите одно плечо, затем вторым клубком другое. " +
+                "Убавляйте у горловины по 1 п. с каждой стороны в лицевых рядах " +
+                "${runs(n.decRows).removePrefix("ряды ").removePrefix("ряд ")} (${n.decreases} ${plural(n.decreases, "раз", "раза", "раз")} через ряд)."
 
         return buildList {
             add(
@@ -706,7 +726,7 @@ object SetInSweater : Pattern {
                     "Что получится",
                     "Свитер на грудь ${fmtCm(i.chestCm)} см (посадка «${i.ease.title.lowercase()}»): спинка и перед шириной " +
                         "${fmtCm(widthCm)} см, длиной ${fmtCm(b.totalRows / rc)} см, пройма ${fmtCm(b.armRows / rc)} см, плечи " +
-                        "${shoulderCmTxt} см. Рукав ${fmtCm(s.totalRows / rc)} см, у плеча ${fmtCm(s.bicepsStitches / sc)} см. " +
+                        "${shoulderCmTxt} см. Рукав: от манжеты до подмышки ${cmR(s.capStart - 1)} см, окат сверху ещё ${cmR(s.capRows)} см, у плеча ${fmtCm(s.bicepsStitches / sc)} см. " +
                         "Плотность 10 см = ${fmtCm(g.stitchesPer10cm)} п. × ${fmtCm(g.rowsPer10cm)} р. Все ряды ниже считайте от первого ряда " +
                         "после набора; ряд 1 — лицевой.",
                     listOf("gauge", "flat"),
@@ -728,8 +748,8 @@ object SetInSweater : Pattern {
                     "Спинка: пройма",
                     "Ряд ${b.armStart}: закройте ${b.shelf} п. в начале ряда и довяжите его. Ряд ${b.armStart + 1}: " +
                         "закройте ${b.shelf} п. в начале ряда и довяжите. " + (if (b.armDecreases > 0)
-                        "Дальше убавляйте по 1 п. с каждого края в лицевых рядах " +
-                            "${b.armDecRows.first()}–${b.armDecRows.last()} (всего ${b.armDecreases} ${if (b.armDecreases in 2..4) "раза" else "раз"}): " +
+                        "Дальше убавляйте по 1 п. с каждого края через ряд, в лицевых рядах " +
+                            "${runs(b.armDecRows).removePrefix("ряды ").removePrefix("ряд ")} (всего ${b.armDecreases} ${plural(b.armDecreases, "раз", "раза", "раз")}): " +
                             "1 лицевая, две вместе с наклоном влево, довяжите до трёх последних петель, две вместе лицевой, 1 лицевая. "
                     else "") +
                         "После проймы на спицах ${b.topStitches} п. (${shoulderCmTxt} см — ширина плеч). Пройма всего ${rowsWord(b.armRows)}, " +
@@ -757,7 +777,7 @@ object SetInSweater : Pattern {
                     "Рукав: манжета и прибавки",
                     "Наберите ${stitchesWord(s.castOn)}. Резинка 1×1 — ${rowsWord(s.ribRows)} (${cmR(s.ribRows)} см). Дальше гладью, " +
                         "и с обоих краёв прибавляйте по 1 петле (прибавка из протяжки через одну петлю от края) " +
-                        "${s.increases} раз в лицевых рядах: ${s.incRows.joinToString(", ")}. " +
+                        "${s.increases} ${plural(s.increases, "раз", "раза", "раз")} в лицевых рядах: ${s.incRows.joinToString(", ")}. " +
                         "К ряду ${s.capStart - 1} на спицах будет ${s.bicepsStitches} п. (${fmtCm(s.bicepsStitches / sc)} см у плеча). " +
                         "Прибавки разложены ровно по длине рукава.",
                     listOf("cast_on", "rib1", "flat", "m1"),
@@ -773,10 +793,10 @@ object SetInSweater : Pattern {
             add(
                 Step(
                     "Сборка: плечевые и боковые швы",
-                    "Приколите детали булавками и сшейте швом «матрац»: сначала плечевые швы спинки с передом " +
-                        "(на плече ${b.shoulderStitches} п.). Затем вшейте рукава: середину верха оката приколите к плечевому шву, " +
+                    "Приколите детали булавками. Сначала сшейте плечевые швы: приложите закрытые края спинки и переда и соедините " +
+                        "их петля к петле (на плече ${b.shoulderStitches} п.). Затем вшейте рукава швом «матрац»: середину верха оката приколите к плечевому шву, " +
                         "полочки оката (по ${s.shelf} п.) — к полочкам проймы, остальное равномерно. Окат на ${fmtCm(s.capLineCm - p.armholeLoopCm)} см длиннее " +
-                        "проймы — эта разница распределяется по шву. Потом сшейте боковые швы корпуса (${cmR(b.armStart - 1)} см) " +
+                        "проймы — эта разница распределяется по шву. Потом швом «матрац» сшейте боковые швы корпуса (${cmR(b.armStart - 1)} см) " +
                         "и швы рукавов (${cmR(s.capStart - 1)} см) одной линией от манжеты до низа проймы.",
                     listOf("seam", "ends", "setin_cap"),
                 )
@@ -785,7 +805,9 @@ object SetInSweater : Pattern {
             add(
                 Step(
                     "Сборка: горловина",
-                    "По краю горловины наберите около $pick петель (по 1 п. на закрытые петли и примерно 3 п. на 4 ряда вдоль краёв), " +
+                    "По краю горловины наберите около $pick петель: по 1 п. на каждую закрытую петлю (${b.front.centerBindOff + b.back.centerBindOff} п.), " +
+                        "по 3 п. на каждые 4 ряда вдоль краёв (${pickSides(p)} п.) и по 1 п. на каждую убавку (${pickDecs(p)} п.), " +
+                        "итог округлён до чётного, " +
                         "соедините в круг и вяжите резинкой 1×1 по кругу " +
                         "${rowsWord(evenNear(min(i.ribCm, 3.0) * rc))} (около ${fmtCm(min(i.ribCm, 3.0))} см). Закройте петли по рисунку, не туго.",
                     listOf("pick_up", "rib1", "bind_off", "ends"),
@@ -794,11 +816,14 @@ object SetInSweater : Pattern {
         }
     }
 
+    private fun pickSides(p: SetInPlan): Int = (0.75 * (2 * p.body.front.rows + 2 * p.body.back.rows)).roundToInt()
+
+    private fun pickDecs(p: SetInPlan): Int = 2 * p.body.front.decreases + 2 * p.body.back.decreases
+
     /** Сколько петель набрать по горловине (чётное число, чтобы резинка 1×1 по кругу сошлась). */
     fun pickUp(p: SetInPlan): Int {
         val b = p.body
-        val raw = b.front.centerBindOff + b.back.centerBindOff + (0.75 * (2 * b.front.rows + 2 * b.back.rows)).roundToInt() +
-            b.front.decreases * 2 + b.back.decreases * 2
+        val raw = b.front.centerBindOff + b.back.centerBindOff + pickSides(p) + pickDecs(p)
         return if (raw % 2 == 0) raw else raw + 1
     }
 
@@ -812,12 +837,12 @@ object SetInSweater : Pattern {
         }
         val body = groups.joinToString(" ") { (kind, rows) ->
             val times = rows.size
+            val head = runs(rows).replaceFirstChar { it.uppercase() }
             when (kind) {
-                CapKind.ONE_EVERY_2 -> "${runs(rows).replaceFirstChar { it.uppercase() }}: убавка по 1 п. с каждого края через ряд ($times р.)."
-                CapKind.ONE_EVERY_4 -> "${runs(rows).replaceFirstChar { it.uppercase() }}: убавка по 1 п. с каждого края через 3 ряда, " +
-                    "то есть каждые 4 ряда ($times р.): ряды ${rows.joinToString(", ")}."
-                CapKind.TWO_EVERY_2 -> "${runs(rows).replaceFirstChar { it.uppercase() }}: в начале каждого из ${times * 2} рядов закройте по 2 п. " +
-                    "(${times * 2} р. подряд, с ряда ${rows.first()} по ряд ${rows.last() + 1})."
+                CapKind.ONE_EVERY_2 -> "$head: убавка по 1 п. с каждого края через ряд, в лицевых рядах ($times ${plural(times, "раз", "раза", "раз")})."
+                CapKind.ONE_EVERY_4 -> "$head: убавка по 1 п. с каждого края в каждом 4-м ряду, то есть в каждом втором лицевом " +
+                    "($times ${plural(times, "раз", "раза", "раз")}): ряды ${rows.joinToString(", ")}."
+                CapKind.TWO_EVERY_2 -> "Ряды ${rows.first()}–${rows.last() + 1}: в начале каждого ряда закройте по 2 п. (${rowsWord(times * 2)} подряд)."
             }
         }
         return "Ряды ${s.capStart} и ${s.capStart + 1}: закройте по ${s.shelf} п. в начале ряда (полочки оката). $body " +

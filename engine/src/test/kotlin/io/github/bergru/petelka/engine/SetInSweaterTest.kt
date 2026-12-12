@@ -65,6 +65,9 @@ class SetInSweaterTest {
         assertEquals(1, s.capStart % 2)
         assertTrue(s.capSteps.zipWithNext().all { (x, y) -> y.row - x.row == x.kind.gap })
         assertEquals(b.shelf, s.shelf)
+        // Шов рукава от манжеты до подмышки равен заданной длине (с точностью до округления до чётного числа рядов).
+        val rc = p.input.gauge.rowsPerCm
+        assertTrue(abs((s.capStart - 1) / rc - p.input.sleeveCm) <= 1.0 / rc + 1e-9, "длина рукава ${(s.capStart - 1) / rc}")
         // Длина оката ~ длина проймы + запас.
         val tol = maxOf(3.0, 0.07 * s.capTargetCm)
         assertTrue(
@@ -112,12 +115,13 @@ class SetInSweaterTest {
         assertEquals(listOf(6, 5, 5, 5), b.slopeSteps)
         assertEquals(listOf(165, 167, 169), b.slopeRows)
         // Рукав: плечо 29 + 16 % = 33,64 см × 2 = 67,3 → 67; запястье 16 + 2 = 18 см × 2 = 36 → 37;
-        // прибавок (67-37)/2 = 15. Длина рукава 44 см × 2,8 = 123,2 → 124 ряда.
+        // прибавок (67-37)/2 = 15. Длина рукава до подмышки 44 см × 2,8 = 123,2 → 124 ряда, окат сверху.
         val s = p.sleeve
         assertEquals(37, s.castOn)
         assertEquals(67, s.bicepsStitches)
         assertEquals(15, s.increases)
-        assertEquals(124, s.totalRows)
+        assertEquals(125, s.capStart) // шов рукава 124 ряда = 44 см
+        assertEquals(124 + s.capRows, s.totalRows)
         assertConsistent(p)
     }
 
@@ -152,10 +156,26 @@ class SetInSweaterTest {
     }
 
     @Test
-    fun `порядок убавок оката - крутые в конце`() {
+    fun `порядок убавок оката - положе посередине`() {
         val kinds = ok(example).sleeve.capSteps.map { it.kind }
-        val firstTwo = kinds.indexOfFirst { it == CapKind.TWO_EVERY_2 }
-        if (firstTwo >= 0) assertTrue(kinds.drop(firstTwo).all { it == CapKind.TWO_EVERY_2 })
+        if (CapKind.ONE_EVERY_4 in kinds) {
+            assertTrue(kinds.first() != CapKind.ONE_EVERY_4 && kinds.last() != CapKind.ONE_EVERY_4)
+        }
+        val firstFour = kinds.indexOf(CapKind.ONE_EVERY_4)
+        if (firstFour >= 0) assertTrue(kinds.drop(firstFour).dropWhile { it == CapKind.ONE_EVERY_4 }.none { it == CapKind.ONE_EVERY_4 })
+    }
+
+    @Test
+    fun `высота оката около двух третей проймы`() {
+        val p = ok(example)
+        val ratio = p.sleeve.capRows / (p.body.armRows.toDouble())
+        assertTrue(ratio in 0.5..0.95, "высота оката / пройма = $ratio")
+    }
+
+    @Test
+    fun `первый ряд закрытия горловины не совпадает со скосом`() {
+        val b = ok(example).body
+        assertTrue(b.back.startRow !in b.slopeRows && b.front.startRow !in b.slopeRows)
     }
 
     @Test
@@ -168,7 +188,7 @@ class SetInSweaterTest {
         )
         assertTrue(SweaterFields.LENGTH in errors(example.copy(lengthCm = 25.0)), "длина меньше проймы с резинкой")
         assertTrue(SetInSweater.NECK_DEPTH in errors(example.copy(neckDepthCm = 21.0)), "горловина глубже проймы")
-        assertTrue(SweaterFields.SLEEVE in errors(example.copy(sleeveCm = 20.0)), "рукав короче оката")
+        assertTrue(SweaterFields.SLEEVE in errors(example.copy(sleeveCm = 12.0)), "рукав слишком короткий для прибавок")
     }
 
     @Test

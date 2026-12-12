@@ -18,6 +18,13 @@ GFLAGS="${PETELKA_GRADLE_FLAGS:-}"
 
 [ -d "$JAVA_HOME" ] || { echo "нет JDK 17 в $JAVA_HOME (PETELKA_JAVA_HOME — свой путь)" >&2; exit 1; }
 
+# Выпускная сборка подписывается постоянным ключом, который лежит вне репозитория
+# (по умолчанию ../petelka-keys/signing.properties рядом с папкой проекта).
+if [[ "$TASK" == *Release* ]]; then
+  export PETELKA_SIGNING="${PETELKA_SIGNING:-$(cd "$SRC/.." && pwd)/petelka-keys/signing.properties}"
+  [ -f "$PETELKA_SIGNING" ] || { echo "нет файла подписи $PETELKA_SIGNING (см. docs/BUILD.md)" >&2; exit 1; }
+fi
+
 mkdir -p "$WORK"
 rsync -a --delete \
   --exclude '.git/' --exclude 'build/' --exclude '.gradle/' --exclude '.kotlin/' \

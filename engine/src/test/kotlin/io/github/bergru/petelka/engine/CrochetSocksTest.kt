@@ -115,7 +115,7 @@ class CrochetSocksTest {
     @Test
     fun `слишком мелкая мерка при толстой пряже — предупреждение`() {
         // 0,5 п/см: обхват 10 × 0,95 × 0,5 = 4,75 петли, минимум 16
-        val c = calc(Inputs.STITCHES to "5", Inputs.ROWS to "6", CrochetSocks.FOOT to "12", CrochetSocks.GIRTH to "10", CrochetSocks.LEG to "6", CrochetSocks.CUFF to "2")
+        val c = calc(Inputs.STITCHES to "5", Inputs.ROWS to "6", CrochetSocks.FOOT to "22", CrochetSocks.GIRTH to "10", CrochetSocks.LEG to "6", CrochetSocks.CUFF to "2")
         assertEquals(16, c.plan.stitches)
         assertTrue(CrochetSocks.result(c).notes.any { "тонкую пряжу" in it })
         assertTrue(CrochetSocks.result(calc()).notes.none { "тонкую пряжу" in it })

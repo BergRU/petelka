@@ -25,6 +25,7 @@ import io.github.bergru.petelka.engine.knit.FOOT_SIZES
 import io.github.bergru.petelka.engine.fmtCm
 import io.github.bergru.petelka.engine.invalid
 import io.github.bergru.petelka.engine.rect
+import io.github.bergru.petelka.engine.roundsWord
 import io.github.bergru.petelka.engine.stitchesWord
 import kotlin.math.roundToInt
 
@@ -151,14 +152,14 @@ object CrochetSocks : Pattern {
         if (before < toeRows + 1) {
             return invalid(
                 GENERAL_ERROR,
-                "Стопа короче, чем мысок и пятка вместе: мысок — ${hfRoundsWord(toeRows)} (${fmtCm(toeRows / rpc)} см), " +
+                "Стопа короче, чем мысок и пятка вместе: мысок — ${roundsWord(toeRows)} (${fmtCm(toeRows / rpc)} см), " +
                     "пятка — ${fmtCm(heelCm)} см. Увеличьте длину стопы или уменьшите обхват стопы.",
             )
         }
         val legRows = g.rowsFor(v.num(LEG))
         val cuffRows = maxOf(1, g.rowsFor(v.num(CUFF)))
         if (legRows < cuffRows) {
-            return invalid(CUFF, "Край (${hfRoundsWord(cuffRows)}) выше всего паголенка (${hfRoundsWord(legRows)}). Уменьшите край или увеличьте высоту паголенка.")
+            return invalid(CUFF, "Край (${roundsWord(cuffRows)}) выше всего паголенка (${roundsWord(legRows)}). Уменьшите край или увеличьте высоту паголенка.")
         }
         val plan = CrochetSockPlan(
             stitches = n, circumferenceCm = circ, toeRows = toeRows, footRows = before - toeRows,
@@ -221,7 +222,7 @@ object CrochetSocks : Pattern {
                 add(
                     Step(
                         "Стопа: ${(hfRoundsRange(footStart, footEnd))}",
-                        "${hfRoundsWord(p.footRows)} по сбн в каждую петлю, ${stitchesWord(n)} в круге.",
+                        "${roundsWord(p.footRows)} по сбн в каждую петлю, ${stitchesWord(n)} в круге.",
                         listOf("sc"),
                     ),
                 )
@@ -239,7 +240,7 @@ object CrochetSocks : Pattern {
                 add(
                     Step(
                         "Паголенок: ${(hfRoundsRange(p.legFirstRound, legEnd))}",
-                        "${hfRoundsWord(p.legPlainRows)}: по сбн в каждую петлю, над окошком — в каждую воздушную петлю. " +
+                        "${roundsWord(p.legPlainRows)}: по сбн в каждую петлю, над окошком — в каждую воздушную петлю. " +
                             "В круге ${stitchesWord(n)}.",
                         listOf("sc"),
                     ),
@@ -248,14 +249,14 @@ object CrochetSocks : Pattern {
             add(
                 Step(
                     "Край: ${(hfRoundsRange(cuffStart, p.lastRound))}",
-                    "${hfRoundsWord(p.cuffRows)}: по сбн за заднюю стенку каждой петли, ${stitchesWord(n)} в круге. " +
+                    "${roundsWord(p.cuffRows)}: по сбн за заднюю стенку каждой петли, ${stitchesWord(n)} в круге. " +
                         "Закончите соединительным столбиком и спрячьте нить.",
                     listOf("cs_blo", "sc", "slst", "ends"),
                 ),
             )
             add(
                 Step(
-                    "Пятка: ${hfRoundsWord(p.heelRows)}",
+                    "Пятка: ${roundsWord(p.heelRows)}",
                     "Вставьте крючок в угол окошка и закрепите нить. Круг 1: ${stitchesWord(p.heelStitches)} — " +
                         "1 сбн в боковой угол окошка (здесь начало круга, поставьте маркер), затем по сбн в каждую из $half " +
                         "воздушных петель цепочки (в свободные петли с обратной стороны цепочки), 1 сбн в другой боковой угол " +
@@ -318,7 +319,7 @@ object CrochetSocks : Pattern {
         )
         return PatternResult(
             headline = "Свяжите 5 в. п. и начните мысок",
-            summary = "${stitchesWord(n)} в круге, ${hfRoundsWord(p.lastRound)} (${fmtCm(total)} см) и пятка из ${hfRoundsWord(p.heelRows)}",
+            summary = "${stitchesWord(n)} в круге, ${roundsWord(p.lastRound)} (${fmtCm(total)} см) и пятка из ${roundsWord(p.heelRows)}",
             steps = steps,
             schematics = listOf(sock, heel),
             tables = tables,

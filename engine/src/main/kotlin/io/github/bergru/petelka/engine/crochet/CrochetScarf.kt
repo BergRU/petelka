@@ -15,6 +15,7 @@ import io.github.bergru.petelka.engine.Pattern
 import io.github.bergru.petelka.engine.PatternResult
 import io.github.bergru.petelka.engine.Preset
 import io.github.bergru.petelka.engine.Region
+import io.github.bergru.petelka.engine.ShowIf
 import io.github.bergru.petelka.engine.RowTable
 import io.github.bergru.petelka.engine.Schematic
 import io.github.bergru.petelka.engine.Step
@@ -50,7 +51,7 @@ enum class ScarfBorder(val title: String, val rounds: Int) {
 data class CrochetScarfInput(
     val gauge: Gauge,
     val item: ScarfItem,
-    val stitch: HatStitch,
+    val stitch: CrochetStitch,
     val widthCm: Double,
     val lengthCm: Double,
     val join: SnoodJoin = SnoodJoin.SEW,
@@ -89,38 +90,60 @@ object CrochetScarf : Pattern {
     const val STITCH = "stitch"
     const val WIDTH = "width"
     const val LENGTH = "length"
+    const val SNOOD_H = "snood_h"
+    const val SNOOD_C = "snood_c"
     const val JOIN = "join"
     const val BORDER = "border"
 
-    private const val MAX_SCARF_WIDTH = 40.0
-    private const val MIN_SNOOD_LOOP = 40.0
-    private const val MIN_BLANKET_SIDE = 40.0
+    private val FLAT = ShowIf(ITEM, ScarfItem.SCARF.name, ScarfItem.BLANKET.name)
+    private val SNOOD_ONLY = ShowIf(ITEM, ScarfItem.SNOOD.name)
+
+    private const val MAX_SCARF_WIDTH_HARD = 80.0
+    private const val MIN_SCARF_LENGTH_HARD = 40.0
+    private const val MAX_SCARF_WIDTH_SOFT = 40.0
+    private const val MIN_SCARF_LENGTH_SOFT = 60.0
+    private const val MAX_SNOOD_HEIGHT_SOFT = 60.0
+    private const val MIN_SNOOD_LOOP_SOFT = 56.0
+    private const val MIN_BLANKET_SIDE_SOFT = 40.0
 
     override val inputs = Inputs.crochetGauge("выбранным столбиком") + listOf(
         ChoiceInput(
             ITEM, "Изделие", "Что вяжем", ScarfItem.entries.map { Option(it.name, it.title) }, ScarfItem.SCARF.name,
         ),
         ChoiceInput(
-            STITCH, "Изделие", "Каким столбиком", HatStitch.entries.map { Option(it.name, it.title) }, HatStitch.HDC.name,
+            STITCH, "Изделие", "Каким столбиком", CrochetStitch.entries.map { Option(it.name, it.title) }, CrochetStitch.HDC.name,
             hint = "Сбн — плотное полотно, ссн — самое быстрое и мягкое. Образец для плотности вяжите тем же столбиком.",
             terms = listOf("sc", "hdc", "dc"),
         ),
         NumberInput(
-            WIDTH, "Размер", "Ширина, см", "см", 3.0..250.0,
+            WIDTH, "Размер", "Ширина", "см", 3.0..250.0,
             missing = "Введите ширину полотна или выберите размер в списке.",
             outOfRange = "Ширина бывает от 3 до 250 см.",
-            hint = "У шарфа и пледа — ширина. У снуда — его высота: на сколько он закроет шею.",
+            showIf = FLAT,
         ),
         NumberInput(
-            LENGTH, "Размер", "Длина, см", "см", 20.0..300.0,
+            LENGTH, "Размер", "Длина", "см", 20.0..300.0,
             missing = "Введите длину полотна или выберите размер в списке.",
             outOfRange = "Длина бывает от 20 до 300 см.",
-            hint = "У шарфа и пледа — длина. У снуда — обхват по кругу, то есть длина всей петли.",
+            showIf = FLAT,
+        ),
+        NumberInput(
+            SNOOD_H, "Размер", "Высота снуда", "см", 5.0..80.0,
+            missing = "Введите высоту снуда: на сколько он закроет шею. Обычно 20–30 см.",
+            outOfRange = "Высота снуда бывает от 5 до 80 см, обычно 20–30.",
+            showIf = SNOOD_ONLY,
+        ),
+        NumberInput(
+            SNOOD_C, "Размер", "Обхват по кругу", "см", 30.0..250.0,
+            missing = "Введите обхват снуда по кругу, то есть длину всей петли. Хомут — около 60 см, в два оборота — около 120.",
+            outOfRange = "Обхват снуда бывает от 30 до 250 см.",
+            showIf = SNOOD_ONLY,
         ),
         ChoiceInput(
             JOIN, "Изделие", "Как замкнуть снуд", SnoodJoin.entries.map { Option(it.name, it.title) }, SnoodJoin.SEW.name,
-            hint = "Только для снуда. Кольцом проще: шва нет, но работа идёт по кругу.",
+            hint = "Кольцом проще: шва нет, но работа идёт по кругу.",
             terms = listOf("cscarf_join_ring", "seam"),
+            showIf = SNOOD_ONLY,
         ),
         ChoiceInput(
             BORDER, "Изделие", "Обвязка края", ScarfBorder.entries.map { Option(it.name, it.title) }, ScarfBorder.NONE.name,
@@ -129,9 +152,11 @@ object CrochetScarf : Pattern {
         ),
     )
 
+    // Скрытые поля тоже в примере: общий тест требует все числовые поля.
     override val example = mapOf(
-        Inputs.STITCHES to "14", Inputs.ROWS to "11", ITEM to ScarfItem.SCARF.name, STITCH to HatStitch.HDC.name,
-        WIDTH to "20", LENGTH to "150", JOIN to SnoodJoin.SEW.name, BORDER to ScarfBorder.ONE.name,
+        Inputs.STITCHES to "14", Inputs.ROWS to "11", ITEM to ScarfItem.SCARF.name, STITCH to CrochetStitch.HDC.name,
+        WIDTH to "20", LENGTH to "150", SNOOD_H to "25", SNOOD_C to "60",
+        JOIN to SnoodJoin.SEW.name, BORDER to ScarfBorder.ONE.name,
     )
 
     override val presetsLabel = "Подставить размер"
@@ -143,9 +168,9 @@ object CrochetScarf : Pattern {
         preset("Шарф взрослый 20×160", ScarfItem.SCARF, 20, 160),
         preset("Шарф узкий 12×140", ScarfItem.SCARF, 12, 140),
         preset("Шарф детский 15×110", ScarfItem.SCARF, 15, 110),
-        preset("Снуд-хомут: высота 25, обхват 60", ScarfItem.SNOOD, 25, 60),
-        preset("Снуд в два оборота: высота 28, обхват 120", ScarfItem.SNOOD, 28, 120),
-        preset("Снуд детский: высота 20, обхват 50", ScarfItem.SNOOD, 20, 50),
+        snood("Снуд-хомут: высота 25, обхват 60", 25, 60),
+        snood("Снуд в два оборота: высота 28, обхват 120", 28, 120),
+        snood("Снуд детский: высота 20, обхват 50", 20, 50),
         preset("Плед для коляски 75×90", ScarfItem.BLANKET, 75, 90),
         preset("Плед детский 90×110", ScarfItem.BLANKET, 90, 110),
         preset("Плед на диван 120×150", ScarfItem.BLANKET, 120, 150),
@@ -156,10 +181,18 @@ object CrochetScarf : Pattern {
     private fun preset(title: String, item: ScarfItem, w: Int, l: Int) =
         Preset(title, mapOf(ITEM to item.name, WIDTH to "$w", LENGTH to "$l"))
 
+    private fun snood(title: String, h: Int, c: Int) =
+        Preset(title, mapOf(ITEM to ScarfItem.SNOOD.name, SNOOD_H to "$h", SNOOD_C to "$c"))
+
     override fun compute(v: Values): Calc<PatternResult> {
+        val item = ScarfItem.valueOf(v.choice(ITEM))
+        val snood = item == ScarfItem.SNOOD
         val input = CrochetScarfInput(
-            v.gauge(), ScarfItem.valueOf(v.choice(ITEM)), HatStitch.valueOf(v.choice(STITCH)),
-            v.num(WIDTH), v.num(LENGTH), SnoodJoin.valueOf(v.choice(JOIN)), ScarfBorder.valueOf(v.choice(BORDER)),
+            v.gauge(), item, CrochetStitch.valueOf(v.choice(STITCH)),
+            if (snood) v.num(SNOOD_H) else v.num(WIDTH),
+            if (snood) v.num(SNOOD_C) else v.num(LENGTH),
+            if (snood) SnoodJoin.valueOf(v.choice(JOIN)) else SnoodJoin.SEW,
+            ScarfBorder.valueOf(v.choice(BORDER)),
         )
         return when (val p = plan(input)) {
             is Calc.Ok -> Calc.Ok(result(p.value))
@@ -168,65 +201,51 @@ object CrochetScarf : Pattern {
     }
 
     /**
-     * Расчёт. Столбиков в ширину W = round(ширина × петель/см). Цепочка основы = W + петли подъёма:
-     * сбн — W+1 (первый столбик во 2-ю в. п.), пссн — W+2 (в 3-ю), ссн — W+2 (в 4-ю; три в. п. подъёма
-     * считаются первым столбиком). Рядов R = round(длина × рядов/см). Снуд кольцом: цепочка = N = round(обхват × петель/см),
-     * кругов = round(высота × рядов/см).
+     * Расчёт. Столбиков в ширину W = round(ширина × петель/см). Цепочка основы = W + [CrochetStitch.foundationExtra]:
+     * сбн — W+1 (первый столбик во 2-ю в. п.), пссн — W+1 (в 3-ю; две пропущенные в. п. считаются первым
+     * столбиком), ссн — W+2 (в 4-ю; три пропущенные в. п. считаются первым столбиком). Рядов R = round(длина × рядов/см).
+     * Снуд кольцом: цепочка = N = round(обхват × петель/см), кругов = round(высота × рядов/см).
      */
     fun plan(input: CrochetScarfInput): Calc<CrochetScarfPlan> {
         val g = input.gauge
         val st = input.stitch
         val w = input.widthCm
         val l = input.lengthCm
-        when (input.item) {
-            ScarfItem.SCARF -> {
-                if (w > MAX_SCARF_WIDTH) {
-                    return invalid(GENERAL_ERROR, "Шарф шире ${fmtCm(MAX_SCARF_WIDTH)} см — это уже палантин или плед. Выберите «Плед» или сделайте шарф уже.")
-                }
-                if (l < 60) {
-                    return invalid(GENERAL_ERROR, "Шарф короче 60 см не обернуть вокруг шеи. Увеличьте длину или выберите «Снуд».")
-                }
+        val snood = input.item == ScarfItem.SNOOD
+        val ring = snood && input.join == SnoodJoin.RING
+        // Поля формы, в которые попадают ширина полосы и её длина (у снуда — высота и обхват).
+        val widthField = if (snood) SNOOD_H else WIDTH
+        val lengthField = if (snood) SNOOD_C else LENGTH
+        // Только явно нереальное — ошибка; остальное — заметка в результате.
+        if (input.item == ScarfItem.SCARF) {
+            if (w > MAX_SCARF_WIDTH_HARD) {
+                return invalid(WIDTH, "Шарф шире ${fmtCm(MAX_SCARF_WIDTH_HARD)} см — это уже плед. Выберите «Плед» или сделайте шарф уже.")
             }
-            ScarfItem.SNOOD -> {
-                if (l < MIN_SNOOD_LOOP) {
-                    return invalid(GENERAL_ERROR, "Обхват снуда меньше ${fmtCm(MIN_SNOOD_LOOP)} см не наденется. Для снуда в «Длина» введите обхват по кругу, например 60.")
-                }
-                if (w > 60) {
-                    return invalid(GENERAL_ERROR, "Снуд выше 60 см получится как накидка. Для снуда в «Ширина» введите высоту, например 25.")
-                }
-            }
-            ScarfItem.BLANKET -> {
-                if (w < MIN_BLANKET_SIDE || l < MIN_BLANKET_SIDE) {
-                    return invalid(GENERAL_ERROR, "Плед меньше ${fmtCm(MIN_BLANKET_SIDE)} см по стороне — это скорее салфетка или шарф. Увеличьте размер или выберите другое изделие.")
-                }
+            if (l < MIN_SCARF_LENGTH_HARD) {
+                return invalid(LENGTH, "Шарф короче ${fmtCm(MIN_SCARF_LENGTH_HARD)} см не обернуть вокруг шеи. Увеличьте длину или выберите «Снуд».")
             }
         }
 
-        val ring = input.item == ScarfItem.SNOOD && input.join == SnoodJoin.RING
-        // Снуд: полоса шириной «высота снуда» и длиной «обхват». Кольцом цепочка идёт по обхвату.
+        // Полоса: поперёк — [w] (у кольца — по обхвату [l]), вдоль — рядов.
         val across = ((if (ring) l else w) * g.stitchesPerCm).roundToInt()
         val rows = ((if (ring) w else l) * g.rowsPerCm).roundToInt()
         if (across < 4) {
             return invalid(
-                if (ring) LENGTH else WIDTH,
+                if (ring) lengthField else widthField,
                 "Получается меньше 4 столбиков в ряду. Возьмите пряжу потоньше или сделайте шире.",
             )
         }
         if (rows < 2) {
             return invalid(
-                if (ring) WIDTH else LENGTH,
+                if (ring) widthField else lengthField,
                 "Получается меньше 2 рядов. Возьмите пряжу потоньше или сделайте длиннее.",
             )
         }
-        val lift = if (st == HatStitch.SC) 1 else 2
-        val chain = if (ring) across else across + lift
+        val chain = if (ring) across else across + st.foundationExtra
         val actualAcross = g.cmOfStitches(across)
         val actualRows = g.cmOfRows(rows)
-        val (actualW, actualL) = when {
-            ring -> actualRows to actualAcross
-            input.item == ScarfItem.SNOOD -> actualAcross to actualRows
-            else -> actualAcross to actualRows
-        }
+        val (actualW, actualL) = if (ring) actualRows to actualAcross else actualAcross to actualRows
+
 
         val longSide = (rows * st.endsPerRow).roundToInt()
         val borderPerRound = when {
@@ -258,11 +277,29 @@ object CrochetScarf : Pattern {
         val area = p.actualWidthCm * p.actualLengthCm +
             if (borderCm > 0) 2 * (p.actualWidthCm + p.actualLengthCm) * borderCm else 0.0
         val notes = buildList {
+            when (i.item) {
+                ScarfItem.SCARF -> {
+                    if (i.widthCm > MAX_SCARF_WIDTH_SOFT) add("Шарф шире ${fmtCm(MAX_SCARF_WIDTH_SOFT)} см — это скорее палантин; он будет тяжёлым и широким.")
+                    if (i.lengthCm < MIN_SCARF_LENGTH_SOFT) add("Шарф короче ${fmtCm(MIN_SCARF_LENGTH_SOFT)} см лишь слегка обнимет шею — это скорее манишка.")
+                }
+                ScarfItem.SNOOD -> {
+                    if (i.widthCm > MAX_SNOOD_HEIGHT_SOFT) add("Снуд выше ${fmtCm(MAX_SNOOD_HEIGHT_SOFT)} см получится как накидка.")
+                    if (i.lengthCm < MIN_SNOOD_LOOP_SOFT) {
+                        add("Снуд надевается через голову: обхват меньше 56 см не налезет на голову взрослого, если полотно не тянется. Для ребёнка — нормально.")
+                    }
+                }
+                ScarfItem.BLANKET -> {
+                    if (i.widthCm < MIN_BLANKET_SIDE_SOFT || i.lengthCm < MIN_BLANKET_SIDE_SOFT) {
+                        add("Плед меньше ${fmtCm(MIN_BLANKET_SIDE_SOFT)} см по стороне — это скорее салфетка или коврик.")
+                    }
+                }
+            }
             if (i.item == ScarfItem.SNOOD && i.join == SnoodJoin.SEW) {
                 add("Сшивая концы, не перекручивайте полосу: обе стороны должны лечь ровно.")
             }
             if (i.border != ScarfBorder.NONE) {
-                add("Столбиков обвязки названо примерно: на глаз их проще выровнять, чем считать. Главное — на углах вязать по 3 сбн в одну петлю.")
+                add("Столбиков обвязки названо примерно: на глаз их проще выровнять, чем считать." +
+                    if (p.ring || i.item == ScarfItem.SNOOD) "" else " На углах вяжите по 3 сбн в одну петлю.")
             }
             if (p.foundationChain > 300) {
                 add("Цепочка длинная — посчитайте её по десяткам и отметьте каждые 50 в. п. маркером или ниткой.")
@@ -290,20 +327,21 @@ object CrochetScarf : Pattern {
         val unit = if (p.ring) "Круг" else "Ряд"
         val rows = mutableListOf<TableRow>()
         val first = if (p.ring) {
-            "замкнуть цепочку в кольцо, затем ${st.liftChains} в. п. подъёма и по 1 ${st.abbr} в каждую в. п."
+            if (st.liftCounts) "замкнуть цепочку в кольцо; ${st.liftChains} в. п. подъёма вместо столбика в первой в. п., в остальные ${p.stitchesAcross - 1} в. п. по 1 ${st.abbr}"
+            else "замкнуть цепочку в кольцо; 1 в. п. подъёма, затем по 1 сбн в каждую в. п."
         } else {
             when (st) {
-                HatStitch.SC -> "по 1 сбн в каждую в. п., начиная со 2-й от крючка"
-                HatStitch.HDC -> "по 1 пссн в каждую в. п., начиная с 3-й от крючка"
-                HatStitch.DC -> "по 1 ссн в каждую в. п., начиная с 4-й от крючка"
+                CrochetStitch.SC -> "по 1 сбн в каждую в. п., начиная со 2-й от крючка"
+                CrochetStitch.HDC -> "по 1 пссн в каждую в. п., начиная с 3-й от крючка (две пропущенные — первый пссн)"
+                CrochetStitch.DC -> "по 1 ссн в каждую в. п., начиная с 4-й от крючка (три пропущенные — первый ссн)"
             }
         }
         rows += TableRow(listOf("1", first, "${p.stitchesAcross}"), row = 1)
         rows += if (p.rows == 2) {
-            TableRow(listOf("2", "${st.liftChains} в. п. подъёма, по 1 ${st.abbr} в каждый столбик", "${p.stitchesAcross}"), row = 2)
+            TableRow(listOf("2", rowText(st), "${p.stitchesAcross}"), row = 2)
         } else {
             TableRow(
-                listOf("2–${p.rows}", "${st.liftChains} в. п. подъёма, по 1 ${st.abbr} в каждый столбик", "${p.stitchesAcross}"),
+                listOf("2–${p.rows}", rowText(st), "${p.stitchesAcross}"),
                 row = 2,
             )
         }
@@ -321,6 +359,11 @@ object CrochetScarf : Pattern {
             rows = rows,
         )
     }
+
+    private fun rowText(st: CrochetStitch) =
+        if (st.liftCounts) "${st.liftChains} в. п. подъёма (первый ${st.abbr}), первый столбик предыдущего ряда пропустить, " +
+            "дальше по 1 ${st.abbr} в каждый"
+        else "${st.liftChains} в. п. подъёма (не считается), по 1 ${st.abbr} в каждый столбик"
 
     private fun checkpointTable(p: CrochetScarfPlan) = RowTable(
         title = "Сверка по длине",
@@ -340,8 +383,10 @@ object CrochetScarf : Pattern {
             if (bt > 0) {
                 add(Region(rect(0.0, 0.0, xSize + 2 * bt, bt), tone = 1))
                 add(Region(rect(0.0, bt + ySize, xSize + 2 * bt, ySize + 2 * bt), tone = 1))
-                add(Region(rect(0.0, bt, bt, bt + ySize), tone = 1))
-                add(Region(rect(bt + xSize, bt, xSize + 2 * bt, bt + ySize), tone = 1))
+                if (i.item != ScarfItem.SNOOD) {
+                    add(Region(rect(0.0, bt, bt, bt + ySize), tone = 1))
+                    add(Region(rect(bt + xSize, bt, xSize + 2 * bt, bt + ySize), tone = 1))
+                }
             }
         }
         val xLabel = if (p.ring || i.item == ScarfItem.SNOOD) "обхват ${fmtCm(xSize)} см · ${p.stitchesAcross} ст." else "${fmtCm(xSize)} см · ${p.stitchesAcross} ст."
@@ -355,6 +400,8 @@ object CrochetScarf : Pattern {
             ),
             caption = when {
                 i.item != ScarfItem.SNOOD -> if (bt > 0) "Светлая рамка — обвязка края." else null
+                bt > 0 && p.ring -> "Снуд вяжется трубой. Светлые полосы сверху и снизу — обвязка двух краёв кольца."
+                bt > 0 -> "Короткие стороны сшейте между собой — получится кольцо. Светлые полосы сверху и снизу — обвязка двух краёв."
                 p.ring -> "Снуд вяжется трубой: левый и правый края сходятся сами."
                 else -> "Короткие стороны сшейте между собой — получится кольцо."
             },
@@ -373,15 +420,15 @@ object CrochetScarf : Pattern {
                 Step(
                     "Что получится",
                     "${i.item.title} ${fmtCm(p.actualWidthCm)}×${fmtCm(p.actualLengthCm)} см: ${stitchesWord(p.stitchesAcross)} " +
-                        "${if (ring) "в круге" else "в ряду"} и $rowsTxt, вяжете ${st.abbr}. Цифры выходят чуть не " +
-                        "круглыми, потому что делятся на размер петли.",
+                        "${if (ring) "в круге" else "в ряду"} и $rowsTxt, вяжете ${st.abbr}. Размер подгоняем под целое " +
+                        "число столбиков и рядов, поэтому он может отличаться от заказанного на пару сантиметров.",
                     listOf("gauge", st.term),
                 )
             )
             val liftTxt = when (st) {
-                HatStitch.SC -> "Первый сбн вяжите во 2-ю в. п. от крючка (в. п., которая на крючке, не считается)."
-                HatStitch.HDC -> "Первый пссн вяжите в 3-ю в. п. от крючка: две пропущенные в. п. заменят подъём."
-                HatStitch.DC -> "Первый ссн вяжите в 4-ю в. п. от крючка: три пропущенные в. п. считаются первым ссн."
+                CrochetStitch.SC -> "Первый сбн вяжите во 2-ю в. п. от крючка (в. п., которая на крючке, не считается)."
+                CrochetStitch.HDC -> "Первый пссн вяжите в 3-ю в. п. от крючка: две пропущенные в. п. заменят подъём."
+                CrochetStitch.DC -> "Первый ссн вяжите в 4-ю в. п. от крючка: три пропущенные в. п. считаются первым ссн."
             }
             if (ring) {
                 add(
@@ -395,9 +442,12 @@ object CrochetScarf : Pattern {
                 add(
                     Step(
                         "Круг 1",
-                        "Круг 1: ${st.liftChains} в. п. подъёма" +
-                            (if (st.liftCounts) " (они заменяют первый ${st.abbr})" else "") +
-                            ", затем по 1 ${st.abbr} в каждую в. п. цепочки — всего ${stitchesWord(p.stitchesAcross)} в круге. " +
+                        (if (st.liftCounts)
+                            "Круг 1: ${st.liftChains} в. п. подъёма вместо столбика в первой в. п. цепочки, а в остальные " +
+                                "${p.stitchesAcross - 1} в. п. — по 1 ${st.abbr}. Всего ${stitchesWord(p.stitchesAcross)} в круге. "
+                        else
+                            "Круг 1: 1 в. п. подъёма (она не считается), затем по 1 сбн в каждую в. п. цепочки — " +
+                                "всего ${stitchesWord(p.stitchesAcross)} в круге. ") +
                             "Замкните круг соединительным столбиком в ${if (st.liftCounts) "верхнюю петлю подъёма" else "первый сбн"}.",
                         listOf("turning_ch", st.term, "slst"),
                     )
@@ -405,7 +455,7 @@ object CrochetScarf : Pattern {
                 add(
                     Step(
                         "Остальные круги",
-                        "Круги 2–$lastRow: так же, по 1 ${st.abbr} в каждый столбик предыдущего круга, " +
+                        "Круги 2–$lastRow: ${if (st.liftCounts) "${st.liftChains} в. п. подъёма вместо первого ${st.abbr}, потом по 1 ${st.abbr} в каждый столбик предыдущего круга, начиная со второго" else "1 в. п. подъёма и по 1 сбн в каждый столбик предыдущего круга"}, " +
                             "${stitchesWord(p.stitchesAcross)} в круге. Работу не переворачивайте. " +
                             "Всего ${rowsWordS(p.rows, true)}, около ${fmtCm(p.actualWidthCm)} см.",
                         listOf("chat_round_join", st.term),
@@ -417,7 +467,8 @@ object CrochetScarf : Pattern {
                         "Цепочка основы",
                         "Наберите ${p.foundationChain} в. п. Это ${p.stitchesAcross} " +
                             "${plural(p.stitchesAcross, "столбик", "столбика", "столбиков")} по ширине плюс " +
-                            "${p.foundationChain - p.stitchesAcross} в. п. на подъём. Цепочку не затягивайте: она должна " +
+                            "${p.foundationChain - p.stitchesAcross} ${plural(p.foundationChain - p.stitchesAcross, "в. п.", "в. п.", "в. п.")} " +
+                            "на подъём (первый столбик ряда ${if (st.liftCounts) "заменяют пропущенные в. п." else "вяжется во 2-ю в. п."}). Цепочку не затягивайте: она должна " +
                             "тянуться не меньше полотна.",
                         listOf("cscarf_foundation", "ch", "turning_ch"),
                     )
@@ -435,8 +486,9 @@ object CrochetScarf : Pattern {
                         "Остальные ряды",
                         "Ряды 2–$lastRow: переверните работу и вяжите ${st.liftChains} в. п. подъёма (" +
                             (if (st.liftCounts) "они считаются первым ${st.abbr}" else "они не считаются") + "), " +
-                            "вяжите по 1 ${st.abbr} в каждый столбик предыдущего ряда. " +
-                            (if (st.liftCounts) "Последний ${st.abbr} ряда — в верхнюю петлю подъёма предыдущего ряда. " else "") +
+                            (if (st.liftCounts) "Первый столбик предыдущего ряда пропустите (его заменил подъём), в остальные вяжите по 1 ${st.abbr}, " +
+                                "последний — в верхнюю петлю подъёма предыдущего ряда. "
+                            else "вяжите по 1 ${st.abbr} в каждый столбик предыдущего ряда. ") +
                             "В каждом ряду должно остаться ${stitchesWord(p.stitchesAcross)}. Всего $rowsTxt, около " +
                             "${fmtCm(p.actualLengthCm)} см. Сверяйтесь по таблице «Сверка по длине».",
                         listOf("cscarf_turn", "turning_ch", st.term),
@@ -456,16 +508,19 @@ object CrochetScarf : Pattern {
             }
             if (i.border != ScarfBorder.NONE) {
                 val where = when {
-                    ring || i.item == ScarfItem.SNOOD -> "по каждому из двух краёв кольца"
+                    ring || i.item == ScarfItem.SNOOD -> "по каждому из двух краёв кольца (углов нет)"
                     else -> "по всему краю полотна"
                 }
                 add(
                     Step(
                         "Обвязка",
                         "${i.border.rounds} ${plural(i.border.rounds, "круг", "круга", "кругов")} сбн $where: " +
-                            "в каждую петлю — по 1 сбн, по боковым краям — ${when (st) { HatStitch.SC -> "по 1 сбн на ряд"; HatStitch.HDC -> "по 3 сбн на 2 ряда"; HatStitch.DC -> "по 2 сбн на ряд" }}, " +
-                            "в каждый угол — 3 сбн в одну петлю. " +
-                            "На круг уйдёт около ${p.borderStitches} сбн. Закончите соединительным столбиком.",
+                            (if (ring) "по 1 сбн в каждую петлю края. "
+                            else "вдоль ряда ${when (st) { CrochetStitch.SC -> "по 1 сбн на ряд"; CrochetStitch.HDC -> "по 3 сбн на 2 ряда"; CrochetStitch.DC -> "по 2 сбн на ряд" }}, " +
+                                "по торцам — по 1 сбн в петлю" +
+                                (if (i.item == ScarfItem.SNOOD) ". " else ", в каждый угол — 3 сбн в одну петлю. ")) +
+                            "На круг уйдёт около ${p.borderStitches} сбн${if (ring || i.item == ScarfItem.SNOOD) " на оба края вместе" else ""}. " +
+                            "Закончите соединительным столбиком.",
                         listOf("cscarf_border", "sc", "slst"),
                     )
                 )

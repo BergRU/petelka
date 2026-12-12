@@ -4,7 +4,7 @@ package io.github.bergru.petelka.engine
 import io.github.bergru.petelka.engine.crochet.CrochetScarf
 import io.github.bergru.petelka.engine.crochet.CrochetScarfInput
 import io.github.bergru.petelka.engine.crochet.CrochetScarfPlan
-import io.github.bergru.petelka.engine.crochet.HatStitch
+import io.github.bergru.petelka.engine.crochet.CrochetStitch
 import io.github.bergru.petelka.engine.crochet.ScarfBorder
 import io.github.bergru.petelka.engine.crochet.ScarfItem
 import io.github.bergru.petelka.engine.crochet.SnoodJoin
@@ -15,7 +15,7 @@ import kotlin.test.fail
 
 class CrochetScarfTest {
     private val g = Gauge(14.0, 11.0)
-    private val scarf = CrochetScarfInput(g, ScarfItem.SCARF, HatStitch.HDC, 20.0, 150.0, SnoodJoin.SEW, ScarfBorder.ONE)
+    private val scarf = CrochetScarfInput(g, ScarfItem.SCARF, CrochetStitch.HDC, 20.0, 150.0, SnoodJoin.SEW, ScarfBorder.ONE)
 
     private fun ok(i: CrochetScarfInput): CrochetScarfPlan = when (val r = CrochetScarf.plan(i)) {
         is Calc.Ok -> r.value
@@ -24,9 +24,14 @@ class CrochetScarfTest {
 
     private fun check(p: CrochetScarfPlan) {
         val i = p.input
-        val lift = if (i.stitch == HatStitch.SC) 1 else 2
         val gg = i.gauge
-        assertEquals(if (p.ring) p.stitchesAcross else p.stitchesAcross + lift, p.foundationChain)
+        if (!p.ring) {
+            // столбиков в ряду 1 «как на бумаге»: пропущено 1/2/3 в. п.; у пссн и ссн они считаются первым столбиком
+            val skipped = when (i.stitch) { CrochetStitch.SC -> 1; CrochetStitch.HDC -> 2; CrochetStitch.DC -> 3 }
+            val first = if (i.stitch.liftCounts) 1 else 0
+            assertEquals(p.stitchesAcross, p.foundationChain - skipped + first, "столбиков в ряду 1")
+        }
+        assertEquals(if (p.ring) p.stitchesAcross else p.stitchesAcross + i.stitch.foundationExtra, p.foundationChain)
         assertEquals(p.stitchesAcross / gg.stitchesPerCm, if (p.ring) p.actualLengthCm else if (i.item == ScarfItem.SNOOD) p.actualWidthCm else p.actualWidthCm, 1e-9)
         assertTrue(p.checkpoints.zipWithNext().all { (a, b) -> b.second > a.second })
         assertEquals(p.rows, p.checkpoints.last().second)
@@ -38,9 +43,9 @@ class CrochetScarfTest {
     @Test
     fun `шарф пссн как вручную`() {
         val p = ok(scarf)
-        // 20 см × 1,4 = 28 пссн, цепочка 28 + 2 = 30; 150 см × 1,1 = 165 рядов
+        // 20 см × 1,4 = 28 пссн; цепочка: 2 пропущенные в. п. = первый пссн, значит 28 + 1 = 29; 150 см × 1,1 = 165 рядов
         assertEquals(28, p.stitchesAcross)
-        assertEquals(30, p.foundationChain)
+        assertEquals(29, p.foundationChain)
         assertEquals(165, p.rows)
         assertEquals(150.0, p.actualLengthCm, 1e-9)
         // сторона 165 × 1,5 = 247,5 → 248; круг: 2·248 + 2·28 + 8 = 560
@@ -52,10 +57,10 @@ class CrochetScarfTest {
 
     @Test
     fun `подъём по столбикам`() {
-        val sc = ok(scarf.copy(stitch = HatStitch.SC, border = ScarfBorder.NONE))
+        val sc = ok(scarf.copy(stitch = CrochetStitch.SC, border = ScarfBorder.NONE))
         assertEquals(sc.stitchesAcross + 1, sc.foundationChain)
         assertEquals(0, sc.borderStitches)
-        val dc = ok(scarf.copy(gauge = Gauge(16.0, 8.0), stitch = HatStitch.DC))
+        val dc = ok(scarf.copy(gauge = Gauge(16.0, 8.0), stitch = CrochetStitch.DC))
         assertEquals(32, dc.stitchesAcross)
         assertEquals(34, dc.foundationChain)
         assertEquals(120, dc.rows)
@@ -85,17 +90,37 @@ class CrochetScarfTest {
 
     @Test
     fun `ошибки сочетаний`() {
-        fun general(i: CrochetScarfInput) {
+        fun onField(i: CrochetScarfInput, field: String) {
             val r = CrochetScarf.plan(i)
-            assertTrue(r is Calc.Invalid && GENERAL_ERROR in r.errors)
+            assertTrue(r is Calc.Invalid && field in r.errors && GENERAL_ERROR !in r.errors, "$field: $r")
         }
-        general(scarf.copy(widthCm = 60.0))
-        general(scarf.copy(lengthCm = 30.0))
-        general(scarf.copy(item = ScarfItem.SNOOD, lengthCm = 30.0))
-        general(scarf.copy(item = ScarfItem.SNOOD, widthCm = 80.0, lengthCm = 100.0))
-        general(scarf.copy(item = ScarfItem.BLANKET, widthCm = 30.0, lengthCm = 100.0))
+        onField(scarf.copy(widthCm = 90.0), CrochetScarf.WIDTH)
+        onField(scarf.copy(lengthCm = 30.0), CrochetScarf.LENGTH)
+        // мягкие границы — не ошибки, а заметки
+        for (i in listOf(
+            scarf.copy(widthCm = 60.0), scarf.copy(lengthCm = 50.0),
+            scarf.copy(item = ScarfItem.SNOOD, lengthCm = 45.0), scarf.copy(item = ScarfItem.SNOOD, widthCm = 70.0, lengthCm = 100.0),
+            scarf.copy(item = ScarfItem.BLANKET, widthCm = 30.0, lengthCm = 100.0),
+        )) {
+            assertTrue(CrochetScarf.result(ok(i)).notes.isNotEmpty())
+        }
         val tiny = CrochetScarf.plan(scarf.copy(gauge = Gauge(3.0, 2.0), widthCm = 8.0, lengthCm = 100.0))
         assertTrue(tiny is Calc.Invalid && CrochetScarf.WIDTH in tiny.errors)
+        val ringTiny = CrochetScarf.plan(scarf.copy(gauge = Gauge(3.0, 2.0), item = ScarfItem.SNOOD, widthCm = 25.0, lengthCm = 10.0, join = SnoodJoin.RING))
+        assertTrue(ringTiny is Calc.Invalid && CrochetScarf.SNOOD_C in ringTiny.errors)
+    }
+
+    @Test
+    fun `снуд читает свои поля, шарф свои`() {
+        val base = CrochetScarf.defaults() + CrochetScarf.example
+        val snood = base + mapOf(CrochetScarf.ITEM to "SNOOD", CrochetScarf.SNOOD_H to "25", CrochetScarf.SNOOD_C to "60") -
+            CrochetScarf.WIDTH - CrochetScarf.LENGTH
+        assertTrue(CrochetScarf.calculate(snood) is Calc.Ok)
+        val flat = base - CrochetScarf.SNOOD_H - CrochetScarf.SNOOD_C - CrochetScarf.JOIN
+        assertTrue(CrochetScarf.calculate(flat) is Calc.Ok)
+        val noHeight = snood - CrochetScarf.SNOOD_H
+        val r = CrochetScarf.calculate(noHeight)
+        assertTrue(r is Calc.Invalid && CrochetScarf.SNOOD_H in r.errors)
     }
 
     @Test

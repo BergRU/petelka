@@ -75,14 +75,23 @@ fun CounterScreen(projectId: String, onBack: () -> Unit) {
 
     if (p == null) {
         Scaffold(topBar = { TopBar("Счётчик рядов", onBack) }) { pad ->
-            Text("Этот проект не найден. Возможно, он удалён.", Modifier.padding(pad).padding(16.dp), style = MaterialTheme.typography.bodyLarge)
+            Column(Modifier.padding(pad).padding(16.dp)) {
+                if (!ProjectStore.isReadable(context)) {
+                    Text("Не удалось прочитать проекты. Ваши данные не тронуты. Попробуйте ещё раз.", style = MaterialTheme.typography.bodyLarge)
+                    TextButton(onClick = { project = ProjectStore.get(context, projectId) }) { Text("Повторить") }
+                } else {
+                    Text("Этот проект не найден. Возможно, он удалён.", style = MaterialTheme.typography.bodyLarge)
+                }
+            }
         }
         return
     }
 
     /** Меняет проект функцией над актуальным значением из хранилища. */
     fun change(f: (Project) -> Project) {
-        ProjectStore.update(context, p.id, f)?.let { project = it }
+        val np = ProjectStore.update(context, p.id, f)
+        if (np != null) project = np
+        else Toast.makeText(context, "Не удалось сохранить изменение: проект недоступен.", Toast.LENGTH_LONG).show()
     }
 
     // заметки: пишем с задержкой, а при уходе с экрана сохраняем последнее значение
@@ -108,10 +117,11 @@ fun CounterScreen(projectId: String, onBack: () -> Unit) {
     val result = (calc.getOrNull() as? Calc.Ok)?.value
     // строки всех таблиц с текущим рядом: те же, что подсвечивает resultItems
     val hints = result?.tables.orEmpty().mapNotNull { t ->
-        t.rows.firstOrNull { it.row == p.row }?.let { r ->
-            val line = r.cells.mapIndexed { i, c -> t.columns.getOrNull(i)?.let { "$it: $c" } ?: c }.joinToString(", ")
-            if (result!!.tables.size > 1) "${t.title}. $line" else line
+        val lines = t.rows.filter { it.row == p.row }.map { r ->
+            r.cells.mapIndexed { i, c -> t.columns.getOrNull(i)?.let { "$it: $c" } ?: c }.joinToString(", ")
         }
+        if (lines.isEmpty()) null
+        else if (result!!.tables.size > 1) "${t.title}. ${lines.joinToString("; ")}" else lines.joinToString("; ")
     }
 
     val scope = rememberCoroutineScope()
@@ -206,7 +216,7 @@ fun CounterScreen(projectId: String, onBack: () -> Unit) {
                 SectionTitle("Фото")
                 if (p.photos.isNotEmpty()) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
-                        items(p.photos) { name -> Thumb(name, 300) { openPhoto = name } }
+                        items(p.photos, key = { it }) { name -> Thumb(name, 300) { openPhoto = name } }
                     }
                 }
                 OutlinedButton(

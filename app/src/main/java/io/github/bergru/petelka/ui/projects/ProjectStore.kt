@@ -57,6 +57,10 @@ object ProjectStore {
 
     private val lock = Any()
     private var cache: List<Project>? = null
+    private val callbackLock = Any()
+    private val callbacks = ArrayList<(Boolean) -> Unit>()
+    private val pending = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var lastErrorToast = 0L
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "petelka-projects-io").apply { isDaemon = true } }
 
@@ -70,15 +74,25 @@ object ProjectStore {
         return "${Patterns.byId(patternId)?.title ?: "Проект"} от $date"
     }
 
-    /** Создаёт проект; [onDone] вызывается в главном потоке: записано на диск или нет. */
-    fun create(context: Context, patternId: String, name: String, values: Map<String, String>, onDone: (Project?) -> Unit) {
+    /** false — файл проектов не удалось прочитать (а не «проектов нет»). */
+    fun isReadable(context: Context): Boolean = synchronized(lock) { load(context) } != null
+
+    /**
+     * Создаёт проект и сразу возвращает его (null — хранилище не читается). [onDone] — в главном потоке:
+     * записано на диск или нет; при неудаче проект убирается из списка.
+     */
+    fun create(context: Context, patternId: String, name: String, values: Map<String, String>, onDone: (Boolean) -> Unit): Project? {
         val p = Project(UUID.randomUUID().toString(), patternId, name.take(MAX_NAME), values, System.currentTimeMillis())
         val ok = synchronized(lock) {
             val cur = load(context)
             if (cur == null) false else { cache = listOf(p) + cur; true }
         }
-        if (!ok) { main.post { onDone(null) }; return }
-        scheduleWrite(context) { saved -> onDone(if (saved) p else null) }
+        if (!ok) { main.post { onDone(false) }; return null }
+        scheduleWrite(context) { saved ->
+            if (!saved) synchronized(lock) { cache = cache?.filter { it.id != p.id } }
+            onDone(saved)
+        }
+        return p
     }
 
     /**
@@ -116,8 +130,8 @@ object ProjectStore {
             if (removed != null) cache = cur.filter { it.id != id }
         }
         val p = removed ?: return
-        scheduleWrite(context, null)
-        p.photos.forEach { photoFile(context, it)?.delete() }
+        // файлы фото удаляем только после того, как список без проекта записан
+        scheduleWrite(context) { ok -> if (ok) p.photos.forEach { photoFile(context, it)?.delete() } }
     }
 
     /** Файл фото по имени. Имя проверяется, путь обязан лежать внутри папки фото. */
@@ -191,8 +205,9 @@ object ProjectStore {
     }
 
     fun removePhoto(context: Context, projectId: String, name: String) {
-        update(context, projectId) { it.copy(photos = it.photos - name) }
-        photoFile(context, name)?.delete()
+        update(context, projectId) { it.copy(photos = it.photos - name) } ?: return
+        // файл удаляем только после записи списка
+        scheduleWrite(context) { ok -> if (ok) photoFile(context, name)?.delete() }
     }
 
     /** Картинка для списка фото (~[maxSide] пикселей) или null, если файла нет или он не читается. */
@@ -238,7 +253,10 @@ object ProjectStore {
             try {
                 val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
                 File(dir, "$FILE.bad-$stamp").writeBytes(bytes)
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+                // копию сохранить не удалось: файл не затираем, считаем, что он не прочитан
+                return null
+            }
             list.clear()
         }
         cache = list
@@ -268,12 +286,25 @@ object ProjectStore {
     /** Ставит запись последней копии списка в очередь. [onDone] — в главном потоке; без него ошибка показывается сама. */
     private fun scheduleWrite(context: Context, onDone: ((Boolean) -> Unit)?) {
         val app = context.applicationContext
+        if (onDone != null) synchronized(callbackLock) { callbacks.add(onDone) }
+        // частые изменения склеиваются: уже поставленная запись возьмёт самую свежую копию
+        if (!pending.compareAndSet(false, true)) return
         io.execute {
-            val snap = synchronized(lock) { cache } ?: return@execute
-            val ok = writeFile(app, snap)
+            pending.set(false)
+            val cbs = synchronized(callbackLock) { callbacks.toList().also { callbacks.clear() } }
+            val ok = try {
+                val snap = synchronized(lock) { cache }
+                snap != null && writeFile(app, snap)
+            } catch (t: Throwable) {
+                false
+            }
             main.post {
-                if (onDone != null) onDone(ok)
-                else if (!ok) Toast.makeText(app, SAVE_FAILED, Toast.LENGTH_LONG).show()
+                cbs.forEach { it(ok) }
+                val now = System.currentTimeMillis()
+                if (!ok && cbs.isEmpty() && now - lastErrorToast > 5000) {
+                    lastErrorToast = now
+                    Toast.makeText(app, SAVE_FAILED, Toast.LENGTH_LONG).show()
+                }
             }
         }
     }

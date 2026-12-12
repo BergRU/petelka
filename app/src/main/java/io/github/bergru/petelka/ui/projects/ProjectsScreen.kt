@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -43,14 +44,16 @@ object ProjectActions {
             Toast.makeText(app, "Этот расчёт уже в моих проектах", Toast.LENGTH_SHORT).show()
             return
         }
-        ProjectStore.create(app, pattern.id, ProjectStore.defaultName(pattern.id), values) { p ->
-            if (p != null) {
-                lastSavedId = p.id
+        val created = ProjectStore.create(app, pattern.id, ProjectStore.defaultName(pattern.id), values) { ok ->
+            if (ok) {
                 Toast.makeText(app, "Сохранено в мои проекты", Toast.LENGTH_SHORT).show()
             } else {
+                lastSavedId = null
                 Toast.makeText(app, ProjectStore.SAVE_FAILED, Toast.LENGTH_LONG).show()
             }
         }
+        // выставляем сразу, чтобы быстрое второе нажатие не создало копию
+        lastSavedId = created?.id
     }
 }
 
@@ -58,10 +61,27 @@ object ProjectActions {
 fun ProjectsScreen(onBack: () -> Unit, onOpenProject: (projectId: String) -> Unit) {
     val context = LocalContext.current
     var projects by remember { mutableStateOf(ProjectStore.list(context)) }
-    var renaming by remember { mutableStateOf<Project?>(null) }
-    var deleting by remember { mutableStateOf<Project?>(null) }
+    var readable by remember { mutableStateOf(ProjectStore.isReadable(context)) }
+    var renamingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var renameText by rememberSaveable { mutableStateOf("") }
+    var deletingId by rememberSaveable { mutableStateOf<String?>(null) }
+    val renaming = renamingId?.let { id -> projects.firstOrNull { it.id == id } }
+    val deleting = deletingId?.let { id -> projects.firstOrNull { it.id == id } }
 
     Scaffold(topBar = { TopBar("Мои проекты", onBack) }) { pad ->
+        if (!readable) {
+            Column(Modifier.padding(pad).padding(16.dp)) {
+                Text(
+                    "Не удалось прочитать проекты. Ваши данные не тронуты. Попробуйте ещё раз.",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                TextButton(onClick = {
+                    readable = ProjectStore.isReadable(context)
+                    projects = ProjectStore.list(context)
+                }) { Text("Повторить") }
+            }
+            return@Scaffold
+        }
         if (projects.isEmpty()) {
             Text(
                 "Пока пусто. Посчитайте изделие и нажмите «Сохранить в мои проекты».",
@@ -88,8 +108,8 @@ fun ProjectsScreen(onBack: () -> Unit, onOpenProject: (projectId: String) -> Uni
                         )
                         Text("Сейчас ряд ${p.row}", style = MaterialTheme.typography.bodyLarge)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton(onClick = { renaming = p }) { Text("Переименовать") }
-                            TextButton(onClick = { deleting = p }) { Text("Удалить") }
+                            TextButton(onClick = { renamingId = p.id; renameText = p.name }) { Text("Переименовать") }
+                            TextButton(onClick = { deletingId = p.id }) { Text("Удалить") }
                         }
                     }
                 }
@@ -98,36 +118,35 @@ fun ProjectsScreen(onBack: () -> Unit, onOpenProject: (projectId: String) -> Uni
     }
 
     renaming?.let { p ->
-        var text by remember(p.id) { mutableStateOf(p.name) }
         AlertDialog(
-            onDismissRequest = { renaming = null },
+            onDismissRequest = { renamingId = null },
             title = { Text("Название проекта") },
-            text = { OutlinedTextField(text, { text = it.take(80) }, singleLine = true) },
+            text = { OutlinedTextField(renameText, { renameText = it.take(80) }, singleLine = true) },
             confirmButton = {
                 TextButton(onClick = {
-                    if (text.isNotBlank()) {
-                        ProjectStore.update(context, p.id) { it.copy(name = text.trim()) }
+                    if (renameText.isNotBlank()) {
+                        ProjectStore.update(context, p.id) { it.copy(name = renameText.trim()) }
                         projects = ProjectStore.list(context)
                     }
-                    renaming = null
+                    renamingId = null
                 }) { Text("Сохранить") }
             },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Отмена") } },
+            dismissButton = { TextButton(onClick = { renamingId = null }) { Text("Отмена") } },
         )
     }
     deleting?.let { p ->
         AlertDialog(
-            onDismissRequest = { deleting = null },
+            onDismissRequest = { deletingId = null },
             title = { Text("Удалить проект?") },
             text = { Text("«${p.name}» будет удалён вместе с заметками и фото. Вернуть его нельзя.") },
             confirmButton = {
                 TextButton(onClick = {
                     ProjectStore.delete(context, p.id)
                     projects = ProjectStore.list(context)
-                    deleting = null
+                    deletingId = null
                 }) { Text("Удалить") }
             },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Оставить") } },
+            dismissButton = { TextButton(onClick = { deletingId = null }) { Text("Оставить") } },
         )
     }
 }

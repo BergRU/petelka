@@ -21,6 +21,7 @@ import io.github.bergru.petelka.engine.Step
 import io.github.bergru.petelka.engine.TableRow
 import io.github.bergru.petelka.engine.Term
 import io.github.bergru.petelka.engine.Values
+import io.github.bergru.petelka.engine.knit.HAND_SIZES
 import io.github.bergru.petelka.engine.fmtCm
 import io.github.bergru.petelka.engine.invalid
 import io.github.bergru.petelka.engine.rect
@@ -77,23 +78,25 @@ enum class MittenFit(val title: String, val ease: Double) {
 }
 
 /**
- * Образцы мерок кисти: обхват ладони, длина от запястья до конца среднего пальца, от запястья
- * до основания большого, длина и обхват большого, манжета. Цифры — собственная прикидка по
- * типичным детским и взрослым размерам; точнее всего снять мерку самому.
+ * Образец для пресета. Обхват ладони, длина кисти и большого пальца — из общей таблицы [HAND_SIZES].
+ * Остальное выведено своими прикидками: от запястья до основания большого ≈ 0,32 длины кисти
+ * (длина кисти − длина большого пальца, но не меньше), обхват большого ≈ 0,33 обхвата ладони,
+ * манжета 4 см у детей (ладонь до 16 см), 6 см у подростков и женщин, 8 см у мужчин.
  */
 internal data class MittenSize(
     val title: String, val palm: Double, val hand: Double, val thumbBase: Double,
     val thumbLen: Double, val thumbCirc: Double, val cuff: Double,
 )
 
-internal val CROCHET_MITTEN_SIZES = listOf(
-    MittenSize("Ребёнок 2–3 года", 12.0, 11.0, 3.5, 4.0, 4.8, 4.0),
-    MittenSize("Ребёнок 5–6 лет", 14.0, 13.5, 4.0, 4.5, 5.3, 4.0),
-    MittenSize("Ребёнок 7–9 лет", 16.0, 15.0, 4.5, 5.0, 5.8, 5.0),
-    MittenSize("Подросток", 18.0, 17.5, 5.5, 6.0, 6.5, 6.0),
-    MittenSize("Женские", 20.0, 18.5, 6.0, 6.5, 6.5, 7.0),
-    MittenSize("Мужские", 22.5, 20.5, 6.5, 7.0, 7.5, 8.0),
-)
+private fun round05(x: Double) = (x * 2).roundToInt() / 2.0
+
+internal val CROCHET_MITTEN_SIZES = HAND_SIZES.map {
+    MittenSize(
+        it.title, it.palmCm, it.lengthCm, round05(it.lengthCm * 0.32), it.thumbCm,
+        round05(it.palmCm * 0.33),
+        cuff = when { it.palmCm <= 16.0 -> 4.0; it.title.startsWith("Мужские") -> 8.0; else -> 6.0 },
+    )
+}
 
 /** Всё, что посчитано для варежки. Номера кругов сквозные, от первого круга манжеты. */
 data class CrochetMittenPlan(

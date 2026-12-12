@@ -21,6 +21,7 @@ import io.github.bergru.petelka.engine.Step
 import io.github.bergru.petelka.engine.TableRow
 import io.github.bergru.petelka.engine.Term
 import io.github.bergru.petelka.engine.Values
+import io.github.bergru.petelka.engine.knit.FOOT_SIZES
 import io.github.bergru.petelka.engine.fmtCm
 import io.github.bergru.petelka.engine.invalid
 import io.github.bergru.petelka.engine.rect
@@ -35,22 +36,15 @@ enum class SockFit(val title: String, val ease: Double) {
     LOOSE("Свободно", 0.0),
 }
 
-/**
- * Образцы по российскому размеру обуви. Длина стопы ≈ размер × 2/3 − 1 см (размер — в «парижских
- * шагах» по 2/3 см, минус запас обуви), обхват стопы в самом широком месте ≈ 0,75 × длина + 4,25 см.
- * Собственная грубая прикидка; для точной посадки лучше снять мерки самому.
- */
+/** Размер для пресета: мерки стопы из общей таблицы [FOOT_SIZES], высота и край носка — по размеру. */
 internal data class SockSize(val size: Int, val footCm: Double, val girthCm: Double, val legCm: Double, val cuffCm: Double)
 
-internal val CROCHET_SOCK_SIZES: List<SockSize> = listOf(18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46).map { size ->
-    val foot = ((size * 2.0 / 3.0 - 1.0) * 2).roundToInt() / 2.0
-    val girth = ((0.75 * foot + 4.25) * 2).roundToInt() / 2.0
-    val leg = when {
-        size <= 26 -> 8.0
-        size <= 34 -> 12.0
-        else -> 16.0
-    }
-    SockSize(size, foot, girth, leg, if (size <= 26) 2.0 else 3.0)
+internal val CROCHET_SOCK_SIZES: List<SockSize> = FOOT_SIZES.map {
+    SockSize(
+        it.shoe, it.lengthCm, it.girthCm,
+        legCm = when { it.shoe <= 26 -> 8.0; it.shoe <= 34 -> 12.0; else -> 16.0 },
+        cuffCm = if (it.shoe <= 26) 2.0 else 3.0,
+    )
 }
 
 data class CrochetSockPlan(
@@ -92,15 +86,15 @@ object CrochetSocks : Pattern {
 
     override val inputs = Inputs.crochetGauge() + listOf(
         NumberInput(
-            FOOT, "Мерки стопы", "Длина стопы", "см", 10.0..32.0,
+            FOOT, "Мерки стопы", "Длина стопы", "см", 8.0..32.0,
             missing = "Введите длину стопы или выберите размер обуви в списке.",
-            outOfRange = "Длина стопы бывает от 10 см (малыш) до 32 см.",
+            outOfRange = "Длина стопы бывает от 8 см (малыш) до 32 см.",
             hint = "Встаньте на лист бумаги и отметьте самую дальнюю точку пятки и конец большого пальца.",
         ),
         NumberInput(
-            GIRTH, "Мерки стопы", "Обхват стопы", "см", 10.0..32.0,
+            GIRTH, "Мерки стопы", "Обхват стопы", "см", 8.0..32.0,
             missing = "Введите обхват стопы.",
-            outOfRange = "Обхват стопы бывает от 10 до 32 см.",
+            outOfRange = "Обхват стопы бывает от 8 до 32 см.",
             hint = "Лента вокруг стопы в самом широком месте, там, где пальцы переходят в стопу.",
         ),
         NumberInput(

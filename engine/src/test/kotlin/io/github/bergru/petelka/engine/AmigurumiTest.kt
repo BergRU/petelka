@@ -239,4 +239,54 @@ class AmigurumiTest {
         // конус без «верха цилиндра» считается
         assertTrue(Amigurumi.calculate(raw(AmiShape.CONE) + (Amigurumi.HEIGHT to "8")) is Calc.Ok)
     }
+
+    @Test
+    fun `конус не ниже полутора m кругов`() {
+        // 4 см: m = 3, минимум ceil(4,5) = 5 кругов = 3,1 см при 1,6 кр./см
+        assertTrue(Amigurumi.HEIGHT in errors(AmiInput(g, AmiShape.CONE, 4.0, 2.5))) // 4 круга < 5
+        assertEquals(5, ok(AmiInput(g, AmiShape.CONE, 4.0, 3.0)).rounds.size) // ровно 5
+    }
+
+    @Test
+    fun `глазки до набивки, безопасность и подсказки`() {
+        for (shape in AmiShape.entries) {
+            val titles = Amigurumi.result(ok(AmiInput(g, shape, 6.0, 12.0))).steps.map { it.title }
+            val eyes = titles.indexOf("Глазки и носик")
+            assertTrue(eyes > 0)
+            titles.forEachIndexed { idx, t ->
+                if (t.startsWith("Набивка")) assertTrue(eyes < idx, "глазки идут до набивки ($shape)")
+            }
+        }
+        val eyesText = Amigurumi.result(ok(AmiInput(g, AmiShape.BALL, 8.0, 8.0))).steps.first { it.title == "Глазки и носик" }.text
+        assertTrue("до 3 лет" in eyesText && "булавки" in eyesText && "без комков" in eyesText)
+    }
+
+    @Test
+    fun `цилиндр советует заднюю стенку, овал не переворачивают`() {
+        val cyl = Amigurumi.result(ok(AmiInput(g, AmiShape.CYLINDER, 6.0, 8.0)))
+        val wall = cyl.steps.first { it.title.contains("прямые") }
+        assertTrue("back_loop" in wall.terms && "заднюю стенку" in wall.text)
+        val oval = Amigurumi.result(ok(AmiInput(g, AmiShape.OVAL, 6.0, 9.0)))
+        val start = oval.steps.first { it.title.startsWith("Круг 1") }
+        assertTrue("Поверните" !in start.text && "не переворачивайте" in start.text)
+    }
+
+    @Test
+    fun `при двух шестёрках нет двойного круга в тексте, ссылки на приб и убав в словаре`() {
+        val p = ok(AmiInput(g, AmiShape.BALL, 3.0, 3.0))
+        assertEquals(2, p.maxPerSeg)
+        val step = Amigurumi.result(p).steps.first { it.title.contains("прибавки") }
+        assertTrue("в круге 2 — 12 петель" in step.text && "в круге 2 — 12, " !in step.text)
+        assertTrue("inc_abbr" in step.terms)
+        assertTrue(Glossary["dec_abbr"] != null && Glossary["inc_abbr"] != null)
+    }
+
+    @Test
+    fun `заметка о длине овала и основание конуса`() {
+        // петля 2,5 см: длина 13 см округляется до 12,05 см
+        val oval = Amigurumi.result(ok(AmiInput(Gauge(4.0, 5.0), AmiShape.OVAL, 8.0, 13.0)))
+        assertTrue(oval.notes.any { it.contains("Длина овала") })
+        val cone = Amigurumi.result(ok(AmiInput(g, AmiShape.CONE, 4.0, 10.0)))
+        assertTrue(cone.steps.any { it.text.contains("как дно цилиндра") })
+    }
 }

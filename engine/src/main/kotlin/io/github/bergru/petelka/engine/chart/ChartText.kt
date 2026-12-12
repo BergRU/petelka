@@ -67,6 +67,9 @@ object ChartText {
         }
     }
 
+    /** Конец предложения: после сокращения («изн.») вторую точку не ставим. */
+    private fun end(s: String) = if (s.endsWith(".")) s else "$s."
+
     private fun body(chart: Chart, tokens: List<Token>, ws: Boolean): String =
         if (chart.isJacquard) colored(tokens, ws) else plain(tokens, ws)
 
@@ -97,13 +100,13 @@ object ChartText {
         val main = body(chart, toks, ws)
         val rep = fabricWidth?.takeIf { it > 0 }?.let { repeatInfo(chart.width, it) }
         val text = when {
-            rep == null || rep.times < 1 || (rep.times == 1 && rep.remainder == 0) -> "$main."
+            rep == null || rep.times < 1 || (rep.times == 1 && rep.remainder == 0) -> end(main)
             else -> {
-                val times = "Повторить ${rep.times} ${plural(rep.times, "раз", "раза", "раз")}: $main."
+                val times = end("Повторить ${rep.times} ${plural(rep.times, "раз", "раза", "раз")}: $main")
                 if (rep.remainder > 0) {
                     var cells = 0
                     val part = toks.takeWhile { t -> (cells + t.cells <= rep.remainder).also { if (it) cells += t.cells } }
-                    val tail = if (part.isEmpty()) "" else " Затем ещё ${stitchesWord(cells)}: ${body(chart, part, ws)}."
+                    val tail = if (part.isEmpty()) "" else " Затем ещё ${stitchesWord(cells)}: ${end(body(chart, part, ws))}"
                     times + tail
                 } else times
             }

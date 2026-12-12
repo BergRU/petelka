@@ -131,7 +131,7 @@ class ChartTest {
     fun `по кругу читаем справа налево и сжимаем одинаковые`() {
         // слева направо: p p k k k o  →  справа налево: накид, 3 лиц., 2 изн.
         val c = row(knit(6, 1), 0, "ppkkko")
-        assertEquals("накид, 3 лиц., 2 изн.", ChartText.describeRow(c, 0).text.trimEnd('.'))
+        assertEquals("накид, 3 лиц., 2 изн.", ChartText.describeRow(c, 0).text)
         assertEquals("Ряд 1 (справа налево)", ChartText.describeRow(c, 0).title)
     }
 
@@ -142,13 +142,13 @@ class ChartTest {
         // слева направо: p p k k k yo → с изнанки: 2 лиц., 3 изн., накид
         assertEquals("2 лиц., 3 изн., накид.", r2.text)
         assertEquals("Ряд 2 (изнаночный, слева направо)", r2.title)
-        assertEquals("накид, 3 лиц., 2 изн.", ChartText.describeRow(c, 0).text.trimEnd('.'))
+        assertEquals("накид, 3 лиц., 2 изн.", ChartText.describeRow(c, 0).text)
     }
 
     @Test
     fun `коса считается одним знаком`() {
         val c = knit(6, 1).place(1, 0, "cr")
-        assertEquals("лиц., коса 2×2 вправо, лиц.", ChartText.describeRow(c, 0).text.trimEnd('.'))
+        assertEquals("лиц., коса 2×2 вправо, лиц.", ChartText.describeRow(c, 0).text)
         val two = knit(8, 1).place(0, 0, "cl").place(4, 0, "cl")
         assertEquals("коса 2×2 влево ×2.", ChartText.describeRow(two, 0).text)
     }
@@ -167,14 +167,14 @@ class ChartTest {
     @Test
     fun `раппорт по ширине изделия`() {
         val c = row(knit(4, 1), 0, "pkkk") // справа налево: 3 лиц., изн.
-        assertEquals("Повторить 5 раз: 3 лиц., изн..".replace("..", "."), ChartText.describeRow(c, 0, 20).text)
+        assertEquals("Повторить 5 раз: 3 лиц., изн.", ChartText.describeRow(c, 0, 20).text)
         assertEquals(RepeatInfo(5, 2), ChartText.repeatInfo(4, 22))
-        assertEquals("Повторить 5 раз: 3 лиц., изн. Затем ещё 2 петли: 2 лиц..".replace("..", "."), ChartText.describeRow(c, 0, 22).text)
+        assertEquals("Повторить 5 раз: 3 лиц., изн. Затем ещё 2 петли: 2 лиц.", ChartText.describeRow(c, 0, 22).text)
         assertEquals(1, ChartText.repeatNotes(c, 22).size)
         assertTrue(ChartText.repeatNotes(c, 22)[0].contains("делиться"))
         assertTrue(ChartText.repeatNotes(c, 20).isEmpty())
         assertTrue(ChartText.repeatNotes(c, 3)[0].contains("шире"))
-        assertEquals("3 лиц., изн..".replace("..", "."), ChartText.describeRow(c, 0, 4).text)
+        assertEquals("3 лиц., изн.", ChartText.describeRow(c, 0, 4).text)
     }
 
     @Test
@@ -185,7 +185,7 @@ class ChartTest {
         assertEquals(listOf(1, 2, 3), d.rows.map { it.row })
         // крючок: в изнаночных рядах без переворота знаков
         val cr = Chart.blank(Technique.CROCHET, Mode.FLAT, 3, 2).place(0, 1, "dc")
-        assertEquals("2 сбн, ссн.", ChartText.describeRow(cr, 1).text.replace("сбн, ссн", "сбн, ссн").let { it })
+        assertEquals("ссн, 2 сбн.", ChartText.describeRow(cr, 1).text)
     }
 
     // --- Сохранение ---

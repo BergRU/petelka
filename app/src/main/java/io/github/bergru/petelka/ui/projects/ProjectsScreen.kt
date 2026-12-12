@@ -37,7 +37,7 @@ import java.util.Locale
 /** Сохранение расчёта в проекты. */
 object ProjectActions {
     fun save(context: Context, pattern: Pattern, values: Map<String, String>) {
-        val date = SimpleDateFormat("dd.MM.yyyy", Locale("ru")).format(Date())
+        val date = SimpleDateFormat("dd.MM.yyyy", Locale.forLanguageTag("ru")).format(Date())
         ProjectStore.create(context, pattern.id, "${pattern.title} от $date", values)
         Toast.makeText(context, "Сохранено в мои проекты", Toast.LENGTH_SHORT).show()
     }
